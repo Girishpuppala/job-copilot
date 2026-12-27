@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  backend:
+    name: Backend tests + offline evals
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync
+      - name: Unit + guardrail tests
+        run: uv run pytest -q
+      - name: Cache embedding model
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/fastembed
+          key: fastembed-bge-small-en-v1.5
+      - name: Offline evals (keyword retrieval)
+        run: uv run python -m evals.run_evals
+        env:
+          COPILOT_EMBEDDINGS: bm25
+      - name: Offline evals (local embeddings)
+        run: uv run python -m evals.run_evals
+        env:
+          COPILOT_EMBEDDINGS: fastembed
+          FASTEMBED_CACHE_PATH: ${{ runner.temp }}/fastembed
+
+  live-evals:
+    name: Live agent evals (needs ANTHROPIC_API_KEY secret)
+    runs-on: ubuntu-latest
+    needs: backend
+    # Runs on pushes to main and manual runs, only if the secret is configured.
+    if: github.event_name != 'pull_request'
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      COPILOT_EMBEDDINGS: bm25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for API key
+        id: key
+        run: |
+          if [ -n "$ANTHROPIC_API_KEY" ]; then echo "present=true" >> "$GITHUB_OUTPUT";
+          else echo "present=false" >> "$GITHUB_OUTPUT"; echo "No ANTHROPIC_API_KEY secret; skipping live evals." >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: astral-sh/setup-uv@v5
+        if: steps.key.outputs.present == 'true'
+      - if: steps.key.outputs.present == 'true'
+        run: uv sync
+      - name: Run live agent evals
+        if: steps.key.outputs.present == 'true'
+        run: uv run python -m evals.run_evals --live
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.key.outputs.present == 'true'
+        with:
+          name: eval-report
+          path: backend/evals/report.json
+
+  frontend:
+    name: Frontend build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint --if-present
+      - run: npm run build

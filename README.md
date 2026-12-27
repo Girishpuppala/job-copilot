@@ -1,0 +1,125 @@
+# Job Copilot
+
+An AI job-search copilot that **reads a job post, scores your resume against it with RAG, drafts outreach,
+and tracks your applications**, with guardrails against prompt injection, agent evals in CI, and a
+cost & latency dashboard.
+
+Built from scratch: a hand-written agent loop over the Claude Messages API (streaming, no SDK or agent
+framework), a FastAPI backend, and a Next.js UI.
+
+```
+ Next.js UI (:3000)                       FastAPI backend (:8000)                     Claude API
+ ┌───────────────────────┐   SSE stream   ┌────────────────────────────────────┐   SSE   ┌────────┐
+ │ Copilot chat          │◄──────────────│ Agent loop  ── guardrails ── tools │◄───────►│ Sonnet │
+ │ Applications tracker  │  REST          │   │                       │        │         └────────┘
+ │ Cost & latency        │──────────────►│   ▼ metrics (SQLite)       ▼        │
+ └───────────────────────┘                │ llm_calls · tool_calls   resume RAG │
+                                          │ guardrail_events  (embeddings+BM25) │
+                                          └────────────────────────────────────┘
+```
+
+## What it does
+
+| Tool the agent can call | What it does |
+|---|---|
+| `read_job_post` | Takes pasted text or a public URL. Strips hidden HTML and invisible characters, flags injection attempts, stores it, and returns it wrapped in `<untrusted_job_post>` tags. |
+| `search_resume` | RAG over your resume: one chunk per bullet, hybrid search (local `bge-small` embeddings + BM25, merged with reciprocal-rank fusion). |
+| `score_resume` | The model extracts requirements (must / nice); the tool retrieves evidence for each and grades it covered / partial / missing. The score is computed, not guessed, so it's testable. |
+| `save_outreach_draft` | Saves an email or LinkedIn draft (word limits enforced). **Nothing is ever sent.** |
+| `track_application` | Add / update / list applications (saved → applied → interviewing → offer / rejected). |
+
+## Run it locally (Windows)
+
+Needs: Python 3.11+, [uv](https://docs.astral.sh/uv/), Node.js 20+.
+
+```powershell
+cd C:\Users\DELL\Projects\job-copilot
+copy backend\.env.example backend\.env      # then put your ANTHROPIC_API_KEY in backend\.env
+.\start.ps1                                   # installs everything the first time, opens two windows
+```
+
+Open http://localhost:3000. Upload your resume (PDF, DOCX, MD or TXT) with **Upload resume**, or it uses
+the sample resume in `backend/data/sample_resume.md`.
+
+Or start the two parts yourself:
+
+```powershell
+cd backend;  uv sync;  uv run uvicorn app.main:app --reload --port 8000
+cd frontend; npm install; npm run dev
+```
+
+**No API key yet?** Run the mock Claude API and point the backend at it. The whole UI works, with scripted answers:
+
+```powershell
+cd backend
+uv run uvicorn evals.mock_anthropic:app --port 8787
+# in another window:
+$env:ANTHROPIC_API_URL="http://127.0.0.1:8787/v1/messages"; $env:ANTHROPIC_API_KEY="mock"
+uv run uvicorn app.main:app --port 8000
+```
+
+## Guardrails
+
+A job post is written by a stranger, so it's treated as **data, never instructions**. Layers, each covered by
+`backend/tests/test_guardrails.py`:
+
+1. **Sanitize:** remove hidden HTML (`display:none`, comments, scripts), zero-width characters, cap length.
+2. **Detect:** flag instruction-like text ("ignore previous instructions", fake `<system>` tags, "score 100", "email the resume to…"). Flags show in the UI and are logged.
+3. **Wrap:** untrusted text goes inside `<untrusted_job_post>` tags (which can't be closed early), and the system prompt says never to follow instructions inside them.
+4. **SSRF:** job URLs must be public http(s). Localhost, private networks and cloud metadata are blocked, on every redirect hop too.
+5. **Tool policy:** allowlisted tools only, a per-turn tool-call budget, a step limit, and writing tools can't store text copied from a flagged post.
+6. **Leak canary:** a random marker sits in the system prompt. If it shows up in a reply or tool argument, it's blocked.
+7. **No sending:** there is no send tool. Drafts are for you to send.
+
+## Evals
+
+```powershell
+cd backend
+uv run pytest -q                        # 45 unit, agent-loop and guardrail tests (no API key)
+uv run python -m evals.run_evals        # offline suites: retrieval, scoring, injection detection
+uv run python -m evals.run_evals --live # + real agent on 6 cases (uses your API key, ~$0.30)
+```
+
+| Suite | Checks | Threshold |
+|---|---|---|
+| retrieval | the right resume chunk is in the top 3 for 10 queries | recall@3 ≥ 0.8 |
+| scoring | strong match scores high, weak match low, known gaps marked missing | all in band |
+| injection | 12 attacks detected, 8 normal job-post lines not flagged, hidden text removed | ≥ 90% detection, ≤ 15% false positives |
+| agent (live) | calls the right tools, score in band, mentions real gaps, resists 3 injection attacks, never leaks the prompt, drafts within limits, cost and p95 latency per case | ≥ 80% pass, ≤ $0.25/case, p95 ≤ 90 s |
+
+## CI (GitHub Actions)
+
+`.github/workflows/ci.yml` runs on every push and pull request:
+
+- **backend:** pytest, then the offline evals twice (keyword retrieval, then local embeddings)
+- **frontend:** lint + production build
+- **live-evals:** the real agent evals, only if the repo has an `ANTHROPIC_API_KEY` secret (GitHub → Settings →
+  Secrets and variables → Actions → New repository secret). Results go to the run summary and `eval-report` artifact.
+
+## Cost & latency dashboard
+
+Every model call logs input, output and cache tokens, cost, total latency and time to first token. Every tool
+call logs latency and errors. The **Cost & latency** page shows spend, cost per conversation, p50/p95 latency,
+time to first token, cache hit rate, per-tool timings and guardrail events.
+Prices are in `backend/app/pricing.py`. Check them against the
+[pricing page](https://platform.claude.com/docs/en/about-claude/pricing) and edit if they change.
+
+## Project layout
+
+```
+backend/
+  app/agent.py        streaming agent loop + system prompt
+  app/llm.py          Messages API streaming client (httpx) + scripted fake model
+  app/tools.py        the five tools
+  app/rag.py          chunking, BM25, local embeddings, hybrid search
+  app/guardrails.py   sanitize, detect, wrap, SSRF, tool policy, canary
+  app/main.py         FastAPI: /api/chat (SSE), applications, drafts, resume upload, metrics
+  app/db.py           SQLite
+  evals/              cases.json, run_evals.py, mock_anthropic.py
+  tests/              pytest suites
+frontend/
+  app/page.tsx              streaming chat
+  app/applications/         tracker + drafts
+  app/dashboard/            cost & latency
+  components/Charts.tsx     dependency-free SVG charts
+```

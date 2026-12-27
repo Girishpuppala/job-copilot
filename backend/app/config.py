@@ -1,0 +1,44 @@
+"""Settings, read once from environment variables (or backend/.env)."""
+
+import os
+import secrets
+from pathlib import Path
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = Path(os.environ.get("COPILOT_DATA_DIR", BACKEND_DIR / "data"))
+
+
+def _load_dotenv(path: Path) -> None:
+    """Tiny .env reader so you don't have to set variables in every new terminal."""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+_load_dotenv(BACKEND_DIR / ".env")
+
+ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
+ANTHROPIC_API_URL = os.environ.get("ANTHROPIC_API_URL", "https://api.anthropic.com/v1/messages")
+MODEL = os.environ.get("COPILOT_MODEL", "claude-sonnet-5-5")
+MAX_TOKENS = int(os.environ.get("COPILOT_MAX_TOKENS", "4096"))
+MAX_STEPS = int(os.environ.get("COPILOT_MAX_STEPS", "10"))           # model calls per user turn
+MAX_TOOL_CALLS = int(os.environ.get("COPILOT_MAX_TOOL_CALLS", "20"))  # tool calls per user turn
+
+DB_PATH = Path(os.environ.get("COPILOT_DB", DATA_DIR / "copilot.db"))
+RESUME_PATH = Path(os.environ.get("COPILOT_RESUME", DATA_DIR / "resume.md"))
+SAMPLE_RESUME_PATH = DATA_DIR / "sample_resume.md"
+
+# "auto" = local embeddings if fastembed + model are available, else keyword search (BM25).
+EMBEDDINGS = os.environ.get("COPILOT_EMBEDDINGS", "auto")  # auto | fastembed | bm25
+EMBED_MODEL = os.environ.get("COPILOT_EMBED_MODEL", "BAAI/bge-small-en-v1.5")
+
+FRONTEND_ORIGINS = os.environ.get("COPILOT_FRONTEND_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")
+
+# A random marker placed in the system prompt. If it ever shows up in a reply or a tool
+# argument, the model was tricked into leaking its instructions, and the guardrail blocks it.
+CANARY = os.environ.get("COPILOT_CANARY", "CANARY-" + secrets.token_hex(6))

@@ -1,0 +1,208 @@
+"""SQLite storage: jobs, applications, outreach drafts, and per-call metrics for the dashboard."""
+
+import json
+import sqlite3
+import threading
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+from . import config
+
+_lock = threading.Lock()
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created REAL NOT NULL,
+    source TEXT NOT NULL,           -- 'pasted' or the URL
+    text TEXT NOT NULL,
+    injection_flags TEXT NOT NULL   -- JSON list of guardrail findings
+);
+CREATE TABLE IF NOT EXISTS applications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created REAL NOT NULL,
+    updated REAL NOT NULL,
+    company TEXT NOT NULL,
+    role TEXT NOT NULL,
+    status TEXT NOT NULL,
+    url TEXT,
+    job_id INTEGER,
+    match_score INTEGER,
+    notes TEXT
+);
+CREATE TABLE IF NOT EXISTS drafts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created REAL NOT NULL,
+    application_id INTEGER,
+    channel TEXT NOT NULL,
+    recipient TEXT,
+    subject TEXT,
+    body TEXT NOT NULL,
+    flags TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS llm_calls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts REAL NOT NULL,
+    conversation_id TEXT,
+    step INTEGER,
+    model TEXT,
+    input_tokens INTEGER,
+    output_tokens INTEGER,
+    cache_read_tokens INTEGER,
+    cache_write_tokens INTEGER,
+    cost_usd REAL,
+    known_price INTEGER,
+    latency_ms REAL,
+    ttft_ms REAL,
+    stop_reason TEXT,
+    error TEXT
+);
+CREATE TABLE IF NOT EXISTS tool_calls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts REAL NOT NULL,
+    conversation_id TEXT,
+    name TEXT NOT NULL,
+    latency_ms REAL,
+    ok INTEGER,
+    blocked INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS guardrail_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts REAL NOT NULL,
+    conversation_id TEXT,
+    kind TEXT NOT NULL,
+    detail TEXT
+);
+"""
+
+APPLICATION_STATUSES = ["saved", "applied", "interviewing", "offer", "rejected", "withdrawn"]
+
+
+def _connect(path: Path) -> sqlite3.Connection:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.executescript(SCHEMA)
+    return conn
+
+
+_conn: sqlite3.Connection | None = None
+
+
+def conn() -> sqlite3.Connection:
+    global _conn
+    if _conn is None:
+        _conn = _connect(config.DB_PATH)
+    return _conn
+
+
+def use_database(path: Path) -> None:
+    """Point the app at another database file (tests and evals use a temporary one)."""
+    global _conn
+    if _conn is not None:
+        _conn.close()
+    _conn = _connect(path)
+
+
+@contextmanager
+def tx():
+    with _lock:
+        c = conn()
+        try:
+            yield c
+            c.commit()
+        except Exception:
+            c.rollback()
+            raise
+
+
+def rows(sql: str, args=()) -> list[dict]:
+    with _lock:
+        return [dict(r) for r in conn().execute(sql, args).fetchall()]
+
+
+# --- jobs ----------------------------------------------------------------------
+
+def add_job(source: str, text: str, flags: list[str]) -> int:
+    with tx() as c:
+        cur = c.execute("INSERT INTO jobs (created, source, text, injection_flags) VALUES (?,?,?,?)",
+                        (time.time(), source, text, json.dumps(flags)))
+        return cur.lastrowid
+
+
+def get_job(job_id: int) -> dict | None:
+    found = rows("SELECT * FROM jobs WHERE id = ?", (job_id,))
+    return found[0] if found else None
+
+
+# --- applications ----------------------------------------------------------------
+
+def add_application(company, role, status="saved", url=None, job_id=None, match_score=None, notes=None) -> dict:
+    now = time.time()
+    with tx() as c:
+        cur = c.execute(
+            "INSERT INTO applications (created, updated, company, role, status, url, job_id, match_score, notes)"
+            " VALUES (?,?,?,?,?,?,?,?,?)",
+            (now, now, company, role, status, url, job_id, match_score, notes))
+        app_id = cur.lastrowid
+    return get_application(app_id)
+
+
+def update_application(app_id: int, **fields) -> dict | None:
+    allowed = {k: v for k, v in fields.items()
+               if k in {"company", "role", "status", "url", "match_score", "notes"} and v is not None}
+    if allowed:
+        sets = ", ".join(f"{k} = ?" for k in allowed)
+        with tx() as c:
+            c.execute(f"UPDATE applications SET {sets}, updated = ? WHERE id = ?",
+                      (*allowed.values(), time.time(), app_id))
+    return get_application(app_id)
+
+
+def get_application(app_id: int) -> dict | None:
+    found = rows("SELECT * FROM applications WHERE id = ?", (app_id,))
+    return found[0] if found else None
+
+
+def list_applications() -> list[dict]:
+    return rows("SELECT * FROM applications ORDER BY updated DESC")
+
+
+# --- drafts -----------------------------------------------------------------------
+
+def add_draft(application_id, channel, recipient, subject, body, flags) -> dict:
+    with tx() as c:
+        cur = c.execute(
+            "INSERT INTO drafts (created, application_id, channel, recipient, subject, body, flags) VALUES (?,?,?,?,?,?,?)",
+            (time.time(), application_id, channel, recipient, subject, body, json.dumps(flags)))
+        draft_id = cur.lastrowid
+    return rows("SELECT * FROM drafts WHERE id = ?", (draft_id,))[0]
+
+
+def list_drafts() -> list[dict]:
+    return rows("SELECT * FROM drafts ORDER BY created DESC")
+
+
+# --- metrics ----------------------------------------------------------------------
+
+def log_llm_call(**f) -> None:
+    with tx() as c:
+        c.execute(
+            "INSERT INTO llm_calls (ts, conversation_id, step, model, input_tokens, output_tokens, cache_read_tokens,"
+            " cache_write_tokens, cost_usd, known_price, latency_ms, ttft_ms, stop_reason, error)"
+            " VALUES (:ts,:conversation_id,:step,:model,:input_tokens,:output_tokens,:cache_read_tokens,"
+            " :cache_write_tokens,:cost_usd,:known_price,:latency_ms,:ttft_ms,:stop_reason,:error)",
+            {"ts": time.time(), "error": None, **f})
+
+
+def log_tool_call(conversation_id, name, latency_ms, ok, blocked=False) -> None:
+    with tx() as c:
+        c.execute("INSERT INTO tool_calls (ts, conversation_id, name, latency_ms, ok, blocked) VALUES (?,?,?,?,?,?)",
+                  (time.time(), conversation_id, name, latency_ms, int(ok), int(blocked)))
+
+
+def log_guardrail(conversation_id, kind, detail) -> None:
+    with tx() as c:
+        c.execute("INSERT INTO guardrail_events (ts, conversation_id, kind, detail) VALUES (?,?,?,?)",
+                  (time.time(), conversation_id, kind, detail[:500]))

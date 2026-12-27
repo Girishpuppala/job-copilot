@@ -1,0 +1,22 @@
+Acme Robotics — Senior AI Engineer (Remote, US)
+
+About the role
+We're hiring a Senior AI Engineer to build LLM-powered features for our fleet-operations platform.
+
+What you'll do
+- Design and ship retrieval-augmented generation (RAG) features on top of our document store
+- Build evaluation pipelines and regression tests for LLM features
+- Own Python backend services (FastAPI) running on Kubernetes
+- Work with product to turn customer problems into shipped features
+
+Requirements
+- 5+ years of professional software engineering experience
+- Strong Python; experience with FastAPI or Django
+- Hands-on experience building RAG systems and working with LLM APIs
+- Experience with Kubernetes and infrastructure as code (Terraform)
+- Experience with CI/CD (GitHub Actions or similar)
+
+Nice to have
+- Experience with Rust
+- TypeScript / React for internal tools
+- Experience mentoring engineers

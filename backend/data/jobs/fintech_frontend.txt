@@ -1,0 +1,15 @@
+Ledgerly — Staff Frontend Engineer (Hybrid, New York)
+
+Ledgerly builds accounting software for small businesses. We're looking for a Staff Frontend Engineer.
+
+Requirements
+- 8+ years building production web applications
+- Expert-level React and TypeScript
+- Deep experience with design systems and accessibility (WCAG 2.2)
+- Experience with frontend performance profiling and Core Web Vitals
+- Experience leading frontend architecture across multiple teams
+
+Nice to have
+- Experience with Swift or Kotlin mobile apps
+- Background in fintech or accounting
+- GraphQL experience

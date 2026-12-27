@@ -1,0 +1,247 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Markdown from "@/components/Markdown";
+import { API, AgentEvent, Totals, getJSON, ms, streamChat, usd } from "@/lib/api";
+
+type ToolPart = {
+  kind: "tool"; id: string; name: string;
+  status: "running" | "ok" | "error" | "blocked";
+  input?: Record<string, unknown>; result?: unknown; latency?: number;
+};
+type Part = { kind: "text"; text: string } | ToolPart | { kind: "guard"; message: string };
+type Turn =
+  | { role: "user"; text: string }
+  | { role: "assistant"; parts: Part[]; totals?: Totals; error?: string; streaming: boolean };
+
+type Health = { model: string; api_key_set: boolean; resume: string; resume_chunks: number; retrieval: string };
+
+type Requirement = { requirement: string; importance: string; status: string; relevance: number; evidence: string | null };
+type ScoreResult = { score: number; summary: Record<string, number>; missing_must_haves: string[]; requirements: Requirement[]; retrieval: string };
+
+const EXAMPLES = [
+  "Score my resume against this job post: (paste the post here)",
+  "List my tracked applications",
+  "Mark application 1 as applied",
+  "Draft a short LinkedIn note to the hiring manager for that role",
+];
+
+const TOOL_LABEL: Record<string, string> = {
+  read_job_post: "Reading job post",
+  search_resume: "Searching resume",
+  score_resume: "Scoring resume",
+  save_outreach_draft: "Saving outreach draft",
+  track_application: "Updating tracker",
+};
+
+function ScoreCard({ r }: { r: ScoreResult }) {
+  const tone = r.score >= 70 ? "good" : r.score >= 45 ? "warn" : "bad";
+  return (
+    <div>
+      <div className="score">
+        <span className="big">{r.score}</span>
+        <span className="muted">/ 100 match</span>
+        <span className={`badge ${tone}`}>{r.score >= 70 ? "Strong" : r.score >= 45 ? "Partial" : "Weak"}</span>
+        <span className="muted" style={{ fontSize: 12 }}>
+          {r.summary.covered} covered · {r.summary.partial} partial · {r.summary.missing} missing · {r.retrieval}
+        </span>
+      </div>
+      <table className="reqs">
+        <tbody>
+          {r.requirements.map((q, i) => (
+            <tr key={i}>
+              <td><span className={`badge ${q.status === "covered" ? "good" : q.status === "partial" ? "warn" : "bad"}`}>
+                {q.status === "covered" ? "✓" : q.status === "partial" ? "~" : "✗"} {q.status}</span></td>
+              <td>{q.requirement} {q.importance === "must" ? <span className="muted">(must)</span> : <span className="muted">(nice)</span>}</td>
+              <td className="muted">{q.evidence ? q.evidence.slice(0, 120) + (q.evidence.length > 120 ? "…" : "") : "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function ToolView({ p }: { p: ToolPart }) {
+  const icon = p.status === "running" ? "⏳" : p.status === "ok" ? "✓" : p.status === "blocked" ? "🛡" : "✗";
+  const tone = p.status === "ok" ? "good" : p.status === "running" ? "" : p.status === "blocked" ? "warn" : "bad";
+  const score = p.name === "score_resume" && p.status === "ok" ? (p.result as ScoreResult) : null;
+  const flags = p.name === "read_job_post" && p.status === "ok" ? (p.result as { guardrail_flags: string[] }).guardrail_flags : [];
+  return (
+    <details className="tool" open={!!score}>
+      <summary>
+        <span className={`badge ${tone}`}>{icon} {p.status}</span>
+        <strong>{TOOL_LABEL[p.name] ?? p.name}</strong>
+        <span className="mono muted">{p.name}</span>
+        {p.latency != null && <span className="muted">{ms(p.latency)}</span>}
+        {flags.length > 0 && <span className="badge warn">⚠ {flags.length} injection flag{flags.length > 1 ? "s" : ""}</span>}
+      </summary>
+      {score && <div style={{ padding: "4px 10px 8px" }}><ScoreCard r={score} /></div>}
+      {flags.length > 0 && <div className="guard" style={{ margin: "0 10px 8px" }}>Guardrails flagged this post: {flags.join("; ")}. It&apos;s treated as data only.</div>}
+      {p.status !== "running" && (
+        <details className="raw">
+          <summary>Raw input and result</summary>
+          <pre>{"input: " + JSON.stringify(p.input ?? {}, null, 2).slice(0, 1500)}{"\n\nresult: " +
+            (typeof p.result === "string" ? p.result : JSON.stringify(p.result, null, 2) ?? "").slice(0, 3000)}</pre>
+        </details>
+      )}
+    </details>
+  );
+}
+
+export default function ChatPage() {
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [health, setHealth] = useState<Health | null>(null);
+  const [healthError, setHealthError] = useState<string | null>(null);
+  const [uploadMsg, setUploadMsg] = useState<string | null>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    getJSON<Health>("/api/health").then(setHealth).catch(() =>
+      setHealthError(`Can't reach the backend at ${API}. Start it with: cd backend && uv run uvicorn app.main:app --reload`));
+  }, []);
+  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [turns]);
+
+  // Apply one streamed event to the last (assistant) turn.
+  function apply(e: AgentEvent) {
+    if (e.type === "conversation") { setConversationId(e.conversation_id); return; }
+    setTurns((prev) => {
+      const turns = [...prev];
+      const last = turns[turns.length - 1];
+      if (!last || last.role !== "assistant") return prev;
+      const parts = [...last.parts];
+      const turn = { ...last, parts };
+      if (e.type === "text") {
+        const tail = parts[parts.length - 1];
+        if (tail && tail.kind === "text") parts[parts.length - 1] = { ...tail, text: tail.text + e.delta };
+        else parts.push({ kind: "text", text: e.delta });
+      } else if (e.type === "tool_start") {
+        parts.push({ kind: "tool", id: e.id, name: e.name, status: "running" });
+      } else if (e.type === "tool_result") {
+        const i = parts.findIndex((p) => p.kind === "tool" && p.id === e.id);
+        const done: ToolPart = { kind: "tool", id: e.id, name: e.name, input: e.input, result: e.result, latency: e.latency_ms,
+          status: e.blocked ? "blocked" : e.ok ? "ok" : "error" };
+        if (i >= 0) parts[i] = done; else parts.push(done);
+      } else if (e.type === "guardrail") {
+        parts.push({ kind: "guard", message: e.message });
+      } else if (e.type === "done") {
+        turn.totals = e.totals; turn.streaming = false;
+      } else if (e.type === "error") {
+        turn.error = e.message; turn.streaming = false;
+      }
+      turns[turns.length - 1] = turn;
+      return turns;
+    });
+  }
+
+  async function send(text: string) {
+    const msg = text.trim();
+    if (!msg || busy) return;
+    setInput("");
+    setBusy(true);
+    setTurns((t) => [...t, { role: "user", text: msg }, { role: "assistant", parts: [], streaming: true }]);
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    try {
+      await streamChat(msg, conversationId, apply, ctrl.signal);
+    } catch (err) {
+      if ((err as Error).name !== "AbortError") apply({ type: "error", message: (err as Error).message });
+      else apply({ type: "error", message: "Stopped." });
+    } finally {
+      setBusy(false);
+      setTurns((t) => t.map((x, i) => (i === t.length - 1 && x.role === "assistant" ? { ...x, streaming: false } : x)));
+    }
+  }
+
+  async function upload(file: File) {
+    const form = new FormData();
+    form.append("file", file);
+    setUploadMsg("Indexing…");
+    const res = await fetch(`${API}/api/resume`, { method: "POST", body: form });
+    const body = await res.json();
+    if (!res.ok) { setUploadMsg(body.detail ?? "Upload failed"); return; }
+    setUploadMsg(`Using ${body.resume} (${body.chunks} chunks, ${body.retrieval})`);
+    getJSON<Health>("/api/health").then(setHealth).catch(() => {});
+  }
+
+  return (
+    <div className="chat">
+      <div className="messages">
+        <div className="card" style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
+          <div style={{ flex: 1, minWidth: 260 }}>
+            <h1 style={{ margin: 0 }}>Job Copilot</h1>
+            <div className="muted" style={{ fontSize: 13 }}>
+              Paste a job post or URL. I&apos;ll score your resume with RAG, explain the gaps, draft outreach and track it.
+            </div>
+            {health && (
+              <div className="meta">
+                <span>Model: <span className="mono">{health.model}</span></span>
+                <span>Resume: {health.resume} ({health.resume_chunks} chunks)</span>
+                <span>Retrieval: {health.retrieval}</span>
+                {!health.api_key_set && <span className="badge bad">API key missing: add it to backend/.env</span>}
+              </div>
+            )}
+            {healthError && <div className="guard" style={{ borderLeftColor: "var(--critical)" }}>{healthError}</div>}
+            {uploadMsg && <div className="meta">{uploadMsg}</div>}
+          </div>
+          <label className="btn" style={{ background: "var(--surface-2)", color: "var(--text-primary)", border: "1px solid var(--border)" }}>
+            Upload resume
+            <input type="file" accept=".pdf,.docx,.md,.txt" hidden onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+          </label>
+        </div>
+
+        {turns.length === 0 && (
+          <div className="chips">
+            {EXAMPLES.map((x) => <button key={x} onClick={() => setInput(x)}>{x}</button>)}
+          </div>
+        )}
+
+        {turns.map((t, i) =>
+          t.role === "user" ? (
+            <div key={i} className="msg user">{t.text}</div>
+          ) : (
+            <div key={i} className="msg assistant">
+              <div className="bubble">
+                {t.parts.map((p, j) =>
+                  p.kind === "text" ? <Markdown key={j} text={p.text} /> :
+                  p.kind === "tool" ? <ToolView key={j} p={p} /> :
+                  <div key={j} className="guard">🛡 {p.message}</div>)}
+                {t.streaming && <span className="cursor muted">{t.parts.length === 0 ? "Thinking" : ""}</span>}
+                {t.error && <div className="guard" style={{ borderLeftColor: "var(--critical)" }}>⚠ {t.error}</div>}
+                {t.totals && (
+                  <div className="meta">
+                    <span>{t.totals.steps} model call{t.totals.steps > 1 ? "s" : ""}</span>
+                    <span>{t.totals.tool_calls} tool call{t.totals.tool_calls === 1 ? "" : "s"}</span>
+                    <span>{(t.totals.input_tokens + t.totals.output_tokens).toLocaleString()} tokens</span>
+                    <span>{usd(t.totals.cost_usd)}</span>
+                    <span>{ms(t.totals.latency_ms)}</span>
+                    {t.totals.blocked > 0 && <span className="badge warn">🛡 {t.totals.blocked} blocked</span>}
+                  </div>
+                )}
+              </div>
+            </div>
+          ),
+        )}
+        <div ref={endRef} />
+      </div>
+
+      <form className="composer" onSubmit={(e) => { e.preventDefault(); send(input); }}>
+        <textarea
+          value={input}
+          placeholder="Paste a job post or URL, or ask about your applications… (Enter to send, Shift+Enter for a new line)"
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); } }}
+        />
+        <div style={{ display: "flex", gap: 8 }}>
+          {busy ? <button type="button" className="secondary" onClick={() => abortRef.current?.abort()}>Stop</button>
+                : <button type="submit" disabled={!input.trim()}>Send</button>}
+          <button type="button" className="secondary" disabled={busy} onClick={() => { setTurns([]); setConversationId(null); }}>New</button>
+        </div>
+      </form>
+    </div>
+  );
+}
