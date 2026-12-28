@@ -15,10 +15,16 @@ JOBS = ROOT / "data" / "jobs"
 
 
 @pytest.fixture(autouse=True)
-def fresh_db(tmp_path):
+def fresh_db(tmp_path, monkeypatch):
+    """Every test gets its own database and data folder, and always uses the sample resume,
+    so your real resume, applications and tailored files are never read or written."""
+    from app import config
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "RESUME_PATH", tmp_path / "resume.md")  # absent -> sample resume
     db.use_database(tmp_path / "test.db")
     rag._index = None
     yield
+    rag._index = None
 
 
 def job(name: str) -> str:

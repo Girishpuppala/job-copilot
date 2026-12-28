@@ -15,7 +15,7 @@ from urllib.parse import urljoin
 
 import httpx
 
-from . import db, guardrails, rag
+from . import db, guardrails, rag, tailor
 
 COVERED, PARTIAL = 0.55, 0.30         # relevance thresholds for "covered" / "partially covered"
 WEIGHTS = {"must": 2.0, "nice": 1.0}
@@ -31,6 +31,9 @@ class ToolContext:
     conversation_id: str
     flagged_snippets: list[str] = field(default_factory=list)
     last_job_id: int | None = None
+    last_requirements: list | None = None
+    tailor_edits: dict = field(default_factory=dict)   # job_id -> accumulated accepted rewrites
+    tailor_best: dict = field(default_factory=dict)    # job_id -> (score, version_id)
 
 
 TOOL_SPECS = [
@@ -83,6 +86,35 @@ TOOL_SPECS = [
                 },
             },
             "required": ["requirements"],
+        },
+    },
+    {
+        "name": "get_resume_chunks",
+        "description": "List every chunk of the user's resume with its id, section, job and text, and whether it can "
+                       "be rewritten. Call this before tailor_resume to get chunk ids.",
+        "input_schema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "tailor_resume",
+        "description": "Create a tailored copy of the resume for the current job by rewriting existing chunks, then "
+                       "re-score it with the same requirements and save a .docx. Pass edits as {chunk_id: new_text}. "
+                       "Rewrites may reword, reorder clauses and use the job's wording ONLY for experience the "
+                       "original chunk (or, for Summary/Skills, the resume) already shows. Code rejects rewrites that "
+                       "add skills not on the resume, move a skill to a different job, invent numbers, or touch "
+                       "name/contact/education. Calls accumulate: send only new or changed chunks in later rounds. "
+                       "The result has score_before/after, rejected rewrites with reasons, and still_weak hints.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "edits": {"type": "object", "additionalProperties": {"type": "string"},
+                          "description": "Map of chunk_id to the rewritten text of that chunk (no bullet marker)."},
+                "requirements": {"type": "array", "items": {"type": "object"},
+                                 "description": "Optional; defaults to the ones last passed to score_resume."},
+                "job_id": {"type": "integer"},
+                "label": {"type": "string", "description": "Short file label, e.g. 'Acme_AI_Engineer'."},
+                "application_id": {"type": "integer"},
+            },
+            "required": ["edits"],
         },
     },
     {
@@ -192,39 +224,110 @@ def grade(relevance: float) -> str:
     return "covered" if relevance >= COVERED else "partial" if relevance >= PARTIAL else "missing"
 
 
-async def score_resume(ctx: ToolContext, requirements: list, job_id: int | None = None) -> dict:
-    if not requirements:
-        raise ToolError("Pass at least one requirement.")
-    idx = rag.get_index()
-    graded, earned, possible = [], 0.0, 0.0
+def _normalize_requirements(requirements: list) -> list[dict]:
+    out = []
     for req in requirements[:25]:
         if isinstance(req, str):
             req = {"text": req, "importance": "must"}
         text = str(req.get("text", "")).strip()
-        if not text:
-            continue
-        importance = req.get("importance", "must") if req.get("importance") in WEIGHTS else "must"
-        hits = idx.search(text, k=2)
+        if text:
+            out.append({"text": text, "importance": req.get("importance") if req.get("importance") in WEIGHTS else "must"})
+    return out
+
+
+def score_with_index(idx: rag.ResumeIndex, requirements: list[dict]) -> dict:
+    graded, earned, possible = [], 0.0, 0.0
+    for req in requirements:
+        hits = idx.search(req["text"], k=2)
         best = hits[0] if hits else {"relevance": 0.0, "text": "", "chunk_id": None}
         status = grade(best["relevance"])
-        weight = WEIGHTS[importance]
+        weight = WEIGHTS[req["importance"]]
         possible += weight
         earned += weight * {"covered": 1.0, "partial": 0.5, "missing": 0.0}[status]
         graded.append({
-            "requirement": text, "importance": importance, "status": status,
+            "requirement": req["text"], "importance": req["importance"], "status": status,
             "relevance": best["relevance"],
             "evidence": best["text"][:300] if status != "missing" else None,
             "evidence_chunk": best["chunk_id"] if status != "missing" else None,
         })
-    score = round(100 * earned / possible) if possible else 0
-    missing_must = [g["requirement"] for g in graded if g["importance"] == "must" and g["status"] == "missing"]
     return {
-        "job_id": job_id or ctx.last_job_id,
-        "score": score,
+        "score": round(100 * earned / possible) if possible else 0,
         "retrieval": idx.mode,
         "summary": {s: sum(1 for g in graded if g["status"] == s) for s in ("covered", "partial", "missing")},
-        "missing_must_haves": missing_must,
+        "missing_must_haves": [g["requirement"] for g in graded if g["importance"] == "must" and g["status"] == "missing"],
         "requirements": graded,
+    }
+
+
+async def score_resume(ctx: ToolContext, requirements: list, job_id: int | None = None) -> dict:
+    reqs = _normalize_requirements(requirements or [])
+    if not reqs:
+        raise ToolError("Pass at least one requirement.")
+    ctx.last_requirements = reqs
+    return {"job_id": job_id or ctx.last_job_id, **score_with_index(rag.get_index(), reqs)}
+
+
+async def get_resume_chunks(ctx: ToolContext) -> dict:
+    idx = rag.get_index()
+    return {"resume": idx.source, "chunks": [
+        {"id": c.id, "section": c.section, "job": c.context or None, "text": c.body or c.text,
+         "editable": tailor._section_ok(c)} for c in idx.chunks]}
+
+
+async def tailor_resume(ctx: ToolContext, edits: dict | list, requirements: list | None = None,
+                        job_id: int | None = None, label: str | None = None,
+                        application_id: int | None = None) -> dict:
+    if isinstance(edits, list):  # also accept [{"chunk_id": ..., "new_text": ...}]
+        edits = {str(e.get("chunk_id")): e.get("new_text", "") for e in edits if isinstance(e, dict)}
+    if not isinstance(edits, dict) or not edits:
+        raise ToolError("Pass 'edits' as {chunk_id: new_text} using ids from get_resume_chunks.")
+    reqs = _normalize_requirements(requirements or []) or ctx.last_requirements
+    if not reqs:
+        raise ToolError("Call score_resume first (or pass the same 'requirements'), so before/after use the same yardstick.")
+    job_id = job_id or ctx.last_job_id
+    key = job_id or 0
+
+    original = rag.get_index()
+    merged = {**ctx.tailor_edits.get(key, {}), **{str(k): str(v) for k, v in edits.items()}}
+    outcome = tailor.apply_edits(original, merged, reqs)
+    accepted = {rv.chunk_id: rv.after for rv in outcome.accepted}
+    ctx.tailor_edits[key] = accepted  # rejected rewrites are dropped, earlier accepted ones kept
+
+    before = score_with_index(original, reqs)
+    after = score_with_index(rag.ResumeIndex(outcome.text, source=f"tailored:{original.source}"), reqs)
+    prev = {r["requirement"]: r["status"] for r in before["requirements"]}
+    label = label or (f"job_{job_id}" if job_id else "tailored")
+    version_id, path = tailor.save_version(job_id, application_id, original.source, outcome.text,
+                                           before["score"], after["score"], accepted, outcome.accepted, label)
+    best_score, best_id = ctx.tailor_best.get(key, (-1, None))
+    if after["score"] > best_score:
+        ctx.tailor_best[key] = (after["score"], version_id)
+        best_score, best_id = after["score"], version_id
+    if application_id is None and job_id:
+        for a in db.list_applications():
+            if a["job_id"] == job_id:
+                db.update_application(a["id"], notes=(a["notes"] or "").split(" | tailored")[0]
+                                      + f" | tailored resume v{best_id} ({before['score']}→{best_score})")
+                break
+
+    still_weak = [r for r in after["requirements"] if r["status"] != "covered"]
+    hints = []
+    for r in still_weak:
+        hits = original.search(r["requirement"], k=2)
+        hints.append({"requirement": r["requirement"], "status": r["status"],
+                      "closest_chunks": [h["chunk_id"] for h in hits if h["relevance"] > 0]})
+    return {
+        "version_id": version_id,
+        "score_before": before["score"], "score_after": after["score"],
+        "best_version_id": best_id, "best_score": best_score,
+        "changes": [{"requirement": r["requirement"], "before": prev[r["requirement"]], "after": r["status"]}
+                    for r in after["requirements"] if prev[r["requirement"]] != r["status"]],
+        "accepted": [{"chunk_id": rv.chunk_id, "before": rv.before, "after": rv.after} for rv in outcome.accepted],
+        "rejected": [{"chunk_id": rv.chunk_id, "proposed": rv.after, "reason": rv.reason} for rv in outcome.rejected],
+        "still_weak": hints,
+        "download": f"/api/resume-versions/{version_id}/download",
+        "note": "Rejected rewrites were not used. Requirements that are still missing are real gaps: "
+                "don't try to word around them.",
     }
 
 
@@ -269,6 +372,8 @@ IMPLEMENTATIONS = {
     "read_job_post": read_job_post,
     "search_resume": search_resume,
     "score_resume": score_resume,
+    "get_resume_chunks": get_resume_chunks,
+    "tailor_resume": tailor_resume,
     "save_outreach_draft": save_outreach_draft,
     "track_application": track_application,
 }

@@ -25,6 +25,8 @@ framework), a FastAPI backend, and a Next.js UI.
 | `read_job_post` | Takes pasted text or a public URL. Strips hidden HTML and invisible characters, flags injection attempts, stores it, and returns it wrapped in `<untrusted_job_post>` tags. |
 | `search_resume` | RAG over your resume: one chunk per bullet, hybrid search (local `bge-small` embeddings + BM25, merged with reciprocal-rank fusion). |
 | `score_resume` | The model extracts requirements (must / nice); the tool retrieves evidence for each and grades it covered / partial / missing. The score is computed, not guessed, so it's testable. |
+| `get_resume_chunks` | Lists your resume's sections and bullets with ids, and which ones may be rewritten. |
+| `tailor_resume` | Rewrites existing bullets for one job, **re-scores with the same scorer** (before → after), keeps the best version across rounds, and saves a `.docx` (your uploaded Word file's formatting is kept). |
 | `save_outreach_draft` | Saves an email or LinkedIn draft (word limits enforced). **Nothing is ever sent.** |
 | `track_application` | Add / update / list applications (saved → applied → interviewing → offer / rejected). |
 
@@ -57,6 +59,25 @@ uv run uvicorn evals.mock_anthropic:app --port 8787
 $env:ANTHROPIC_API_URL="http://127.0.0.1:8787/v1/messages"; $env:ANTHROPIC_API_KEY="mock"
 uv run uvicorn app.main:app --port 8000
 ```
+
+## Resume tailoring
+
+Ask: *"Tailor my resume for this job to the highest truthful score."* The agent scores the original, rewrites the
+bullets that back each weak requirement, and repeats up to 3 rounds while something truthful is left to improve.
+Download the result from the chat card or the **Applications** page. Your original resume is never changed.
+
+A score optimizer is tempted to stuff keywords, so every rewrite passes code checks (`app/tailor.py`) first:
+
+| Rejected | Example |
+|---|---|
+| skills the job wants that your resume never mentions | adding "Rust" to your languages |
+| a skill moved from one job to another | putting Kubernetes in a bullet from a job where you didn't use it |
+| numbers not in the original bullet | "cut time by 60%" when it said 35% |
+| tool or company names not on your resume | "…with Airflow" |
+| name, contact and education lines | changing B.S. to M.S. |
+| instruction-like text or text copied from a flagged job post | |
+
+So the "after" score is the **maximum your real experience supports**. Gaps that remain are real.
 
 ## Guardrails
 

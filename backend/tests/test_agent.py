@@ -159,3 +159,12 @@ def test_resume_upload_reindexes(tmp_path, monkeypatch):
     r = client.post("/api/resume", files={"file": ("me.md", body, "text/markdown")})
     assert r.status_code == 200, r.text
     assert rag.get_index().search("Rust embedded", 1)[0]["section"] == "Skills"
+
+
+def test_embeddings_cannot_replace_keyword_evidence():
+    from app.rag import combine_relevance
+    from app.tools import grade
+    assert grade(combine_relevance(0.0, 0.41)) == "missing"   # "Rust" vs a languages line
+    assert grade(combine_relevance(0.38, 1.0)) == "covered"   # RAG: weak keywords, strong meaning
+    assert grade(combine_relevance(1.0, 0.2)) == "covered"    # exact keyword match always counts
+    assert combine_relevance(0.5, None) == 0.5                # keyword-only mode unchanged

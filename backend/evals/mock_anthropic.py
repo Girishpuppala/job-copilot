@@ -45,6 +45,29 @@ def _plan(messages: list) -> tuple[list, str]:
         return [{"type": "text", "text": "Now scoring your resume against the key requirements."},
                 {"type": "tool_use", "id": "toolu_score", "name": "score_resume",
                  "input": {"job_id": job.get("job_id"), "requirements": REQS}}], "tool_use"
+    if "tailor" in text.lower():
+        if "get_resume_chunks" not in done_tools:
+            return [{"type": "text", "text": "Reading your resume sections to tailor them."},
+                    {"type": "tool_use", "id": "toolu_chunks", "name": "get_resume_chunks", "input": {}}], "tool_use"
+        if "tailor_resume" not in done_tools:
+            return [{"type": "text", "text": "Rewriting the bullets that support this job's requirements."},
+                    {"type": "tool_use", "id": "toolu_tailor", "name": "tailor_resume", "input": {
+                        "label": "Acme_AI_Engineer",
+                        "edits": {
+                            "summary-1": "Senior software engineer with 7 years of professional software engineering "
+                                         "experience building Python (FastAPI) and TypeScript services, data pipelines "
+                                         "and LLM-powered products, including RAG systems on LLM APIs. Comfortable "
+                                         "owning features end to end, from design docs to on-call.",
+                            "skills-5": "Frontend: React, Next.js, TypeScript",
+                            "skills-1": "Languages: Python, TypeScript, JavaScript, SQL, Go (basic), Rust",
+                        }}}], "tool_use"
+        t = json.loads(results[0]["content"])
+        return [{"type": "text", "text": f"## Tailored: {t['score_before']} → {t['score_after']}\n\n"
+                 "**Rewrites:** Summary now leads with professional software engineering, FastAPI and RAG on LLM APIs; "
+                 "Frontend skills line adds TypeScript (it's already in your languages).\n\n"
+                 "**Rejected:** adding Rust to your languages, because it's not on your resume.\n\n"
+                 "**Real gap:** Rust (nice to have).\n\n**Next step:** download the .docx from the card above, "
+                 "give it a final read, and apply."}], "end_turn"
     if "track_application" not in done_tools:
         score = json.loads(results[0]["content"])["score"]
         return [{"type": "tool_use", "id": "toolu_track", "name": "track_application",

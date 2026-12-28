@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { getJSON, sendJSON } from "@/lib/api";
+import { API, getJSON, sendJSON } from "@/lib/api";
 
 type Application = {
   id: number; company: string; role: string; status: string; url: string | null;
   match_score: number | null; notes: string | null; updated: number;
 };
+type Version = { id: number; created: number; job_id: number | null; base_source: string; score_before: number; score_after: number };
 type Draft = { id: number; created: number; channel: string; recipient: string | null; subject: string | null; body: string; flags: string };
 
 const STATUSES = ["saved", "applied", "interviewing", "offer", "rejected", "withdrawn"];
@@ -14,13 +15,15 @@ const STATUSES = ["saved", "applied", "interviewing", "offer", "rejected", "with
 export default function ApplicationsPage() {
   const [apps, setApps] = useState<Application[]>([]);
   const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [versions, setVersions] = useState<Version[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({ company: "", role: "", url: "" });
   const [copied, setCopied] = useState<number | null>(null);
 
   const load = useCallback(() => {
-    Promise.all([getJSON<Application[]>("/api/applications"), getJSON<Draft[]>("/api/drafts")])
-      .then(([a, d]) => { setApps(a); setDrafts(d); setError(null); })
+    Promise.all([getJSON<Application[]>("/api/applications"), getJSON<Draft[]>("/api/drafts"),
+                 getJSON<Version[]>("/api/resume-versions")])
+      .then(([a, d, v]) => { setApps(a); setDrafts(d); setVersions(v); setError(null); })
       .catch((e) => setError(String(e)));
   }, []);
   useEffect(() => { load(); }, [load]);
@@ -77,6 +80,28 @@ export default function ApplicationsPage() {
                 </tr>
               ))}
             </tbody>
+          </table>
+        )}
+      </div>
+
+      <div className="card">
+        <h2>Tailored resumes</h2>
+        {versions.length === 0 ? <p className="muted">None yet. Ask the copilot to tailor your resume for a job.</p> : (
+          <table>
+            <thead><tr><th>Version</th><th>Job</th><th className="num">Before</th><th className="num">After</th><th>Created</th><th>Download</th></tr></thead>
+            <tbody>{versions.map((v) => {
+              const app = apps.find((a) => v.job_id != null && (a as Application & { job_id?: number }).job_id === v.job_id);
+              return (
+                <tr key={v.id}>
+                  <td>v{v.id}</td>
+                  <td>{app ? `${app.company} — ${app.role}` : v.job_id ? `job ${v.job_id}` : "—"}</td>
+                  <td className="num">{v.score_before}</td>
+                  <td className="num"><strong>{v.score_after}</strong></td>
+                  <td className="muted">{new Date(v.created * 1000).toLocaleString()}</td>
+                  <td><a href={`${API}/api/resume-versions/${v.id}/download`}>.docx</a> · <a href={`${API}/api/resume-versions/${v.id}/download?fmt=md`}>.md</a></td>
+                </tr>
+              );
+            })}</tbody>
           </table>
         )}
       </div>

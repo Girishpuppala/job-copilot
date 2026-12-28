@@ -139,7 +139,7 @@ def check_tool_call(name: str, args: dict, allowed: set[str], calls_so_far: int,
     if _contains_canary(args):
         return Check(False, "arguments contain the system prompt canary (possible prompt leak)")
     # Writing tools must not copy instruction-like text from a flagged job post into your records.
-    if name in ("track_application", "save_outreach_draft"):
+    if name in ("track_application", "save_outreach_draft", "tailor_resume"):
         blob = " ".join(str(v) for v in args.values())
         if detect_injection(blob) and name == "track_application":
             return Check(False, "application fields contain instruction-like text; refusing to store it")

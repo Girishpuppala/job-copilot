@@ -30,9 +30,33 @@ _STOP = set("a an and are as at be by for from has have in is it its of on or th
 # Common equivalents so keyword search can match "JS" to "JavaScript" and so on.
 _SYNONYMS = {
     "js": "javascript", "ts": "typescript", "py": "python", "k8s": "kubernetes", "postgres": "postgresql",
-    "llms": "llm", "genai": "llm", "aws": "amazon-web-services", "gcp": "google-cloud",
+    "genai": "llm", "aws": "amazon-web-services", "gcp": "google-cloud",
     "nodejs": "node.js", "node": "node.js", "reactjs": "react",
+    # plurals the stemmer leaves alone, and irregular verbs ("built" should match "building")
+    "apis": "api", "sdks": "sdk", "llms": "llm", "dbs": "db",
+    "built": "build", "led": "lead", "wrote": "write", "ran": "run", "taught": "teach", "made": "make",
+    "drove": "drive", "grew": "grow", "won": "win", "began": "begin", "shipped": "ship",
 }
+
+
+# Words a job post uses that are not skills: rewording a bullet to use them is fine.
+REQUIREMENT_FILLER = set("""
+year years experience experienced professional strong solid deep expert expertise proven track record ability
+able skill skilled hands hands-on knowledge familiar familiarity understanding proficient proficiency excellent
+good great building build built develop developing development developed design designing designed own owning
+ownership ship shipping shipped deliver delivering delivered production product products system systems service
+services application applications app apps platform platforms feature features work working worked team teams
+cross functional cross-functional across collaborate collaboration collaborating partner partnering lead leading led
+leadership mentor mentoring mentored manage managing management senior junior staff principal engineer engineers
+engineering software developer developers code coding implement implementing implementation maintain maintaining
+scale scalable scaling reliable reliability robust high quality performance performant efficient modern end end-to-end
+complex large small multiple various new existing internal external customer customers user users stakeholder
+stakeholders business problem problems solution solutions support supporting improve improving improved
+communication written verbal environment fast-paced fast paced startup company role responsibilities bachelor
+master degree equivalent field related plus nice preferred required requirement requirements least minimum etc
+practices best practice process processes tool tooling tools technology technologies stack framework frameworks
+writing write tests testing tested operate operating run running real-world world day-to-day background
+""".split())
 
 
 def _stem(w: str) -> str:
@@ -66,30 +90,42 @@ def tokenize(text: str) -> list[str]:
 class Chunk:
     id: str
     section: str
-    text: str
+    text: str                                       # "Context: body", what search sees
+    body: str = ""                                  # the bullet/paragraph itself (what tailoring may rewrite)
+    context: str = ""                               # the job line above it, e.g. "Acme — Engineer (2020–2022)"
+    lines: list[int] = field(default_factory=list)  # line numbers in the source text, for rewriting in place
     tokens: list[str] = field(default_factory=list)
+
+    @property
+    def editable(self) -> bool:
+        return bool(self.body)
 
 
 def chunk_resume(text: str) -> list[Chunk]:
     """One chunk per bullet or paragraph, each labelled with its section and (in Experience) its job.
     Small chunks make the evidence for each requirement precise."""
-    chunks, section, context, para = [], "Summary", "", []
+    chunks, section, context = [], "Summary", ""
+    para: list[tuple[int, str]] = []
     counter = Counter()
 
-    def add(body: str):
+    def slug() -> str:
+        return re.sub(r"[^a-z0-9]+", "-", section.lower()).strip("-")
+
+    def add(body: str, lines: list[int]):
         body = body.strip()
         if not body:
             return
         counter[section] += 1
-        slug = re.sub(r"[^a-z0-9]+", "-", section.lower()).strip("-")
-        chunks.append(Chunk(f"{slug}-{counter[section]}", section, f"{context}: {body}" if context else body))
+        chunks.append(Chunk(f"{slug()}-{counter[section]}", section, f"{context}: {body}" if context else body,
+                            body=body, context=context, lines=lines))
 
     def flush_para():
         if para:
-            add(" ".join(para))
+            add(" ".join(t for _, t in para), [i for i, _ in para])
             para.clear()
 
-    for raw in text.splitlines():
+    experience = lambda: section.lower() in ("experience", "work experience", "professional experience", "employment")
+    for i, raw in enumerate(text.splitlines()):
         line = raw.strip()
         heading = re.match(r"^#{1,6}\s+(.*)$", line) or re.match(r"^([A-Z][A-Z &/]{3,})\s*:?$", line)
         if heading:
@@ -100,21 +136,20 @@ def chunk_resume(text: str) -> list[Chunk]:
             flush_para()
             continue
         bold = re.match(r"^\*\*(.+?)\*\*\s*(.*)$", line)
-        bullet = re.match(r"^([-*•]|\d+\.)\s+(.*)$", line)
+        bullet = re.match(r"^([-*•▪●◦]|\d+\.)\s+(.*)$", line)
         if bold:  # "**Company — Role (dates)**" sets the context for the bullets under it
             flush_para()
             context = bold.group(1).strip()
-            if bold.group(2) or section.lower() not in ("experience", "work experience"):
-                add(bold.group(2) or "")
-            if not bold.group(2) and section.lower() not in ("experience", "work experience"):
-                chunks.append(Chunk(f"{re.sub(r'[^a-z0-9]+', '-', section.lower()).strip('-')}-{counter[section] + 1}",
-                                    section, context))
+            if bold.group(2):
+                add(bold.group(2), [i])
+            elif not experience():  # e.g. an Education line: searchable, but not rewritable
                 counter[section] += 1
+                chunks.append(Chunk(f"{slug()}-{counter[section]}", section, context, lines=[i]))
         elif bullet:
             flush_para()
-            para.append(bullet.group(2))  # continuation lines below get joined to this bullet
+            para.append((i, bullet.group(2)))  # continuation lines below get joined to this bullet
         else:
-            para.append(line)
+            para.append((i, line))
     flush_para()
     for c in chunks:
         c.tokens = tokenize(f"{c.section} {c.text}")
@@ -168,6 +203,20 @@ def _normalize(vectors):
     return v / (np.linalg.norm(v, axis=1, keepdims=True) + 1e-9)
 
 
+def combine_relevance(keyword: float, dense: float | None) -> float:
+    """Embeddings support keyword evidence; they can't replace it.
+
+    Calibrated on bge-small-en-v1.5 (evals/calibration.json): on short skill names the model rates
+    unrelated text almost as high as real matches ("Rust" vs a "Languages: Python, Go" line scored
+    0.62; "Core Web Vitals" vs an unrelated bullet 0.71, above real matches). Keyword overlap
+    separates them cleanly, so a semantic match can lift partial keyword evidence to covered,
+    but semantic-only evidence (no shared terms) is capped at half credit, below "partial".
+    """
+    if dense is None:
+        return keyword
+    return max(keyword, 0.5 * keyword + 0.5 * dense)
+
+
 class ResumeIndex:
     def __init__(self, text: str, source: str = "resume"):
         self.source = source
@@ -202,7 +251,9 @@ class ResumeIndex:
         #  - dense: how far a chunk's similarity stands out above the median chunk for this query.
         #    Embedding models give even unrelated text similarities around 0.5-0.7, so a fixed cutoff
         #    would over-credit; comparing against the resume's own median is self-calibrating.
-        q_set = set(q_tokens)
+        # Filler words in a requirement ("strong", "years", "experience") aren't evidence; ignore them unless
+        # the requirement is nothing but filler (e.g. "5+ years professional software engineering").
+        q_set = {t for t in q_tokens if t not in REQUIREMENT_FILLER and not t[0].isdigit()} or set(q_tokens)
         total_idf = sum(self.bm25.idf.get(t, 2.5) for t in q_set) or 1.0
         keyword_rel = [sum(self.bm25.idf.get(t, 2.5) for t in q_set & set(c.tokens)) / total_idf for c in self.chunks]
         dense_rel = None
@@ -221,7 +272,7 @@ class ResumeIndex:
         # Fusion picks a wide candidate pool; the final order is by relevance (fusion breaks ties).
         results = []
         for i, fused in rrf.most_common(max(k * 3, 8)):
-            rel = max(keyword_rel[i], dense_rel[i]) if dense_rel else keyword_rel[i]
+            rel = combine_relevance(keyword_rel[i], dense_rel[i] if dense_rel else None)
             c = self.chunks[i]
             results.append({"chunk_id": c.id, "section": c.section, "text": c.text,
                             "relevance": round(rel, 3), "_fused": fused})
@@ -233,14 +284,36 @@ class ResumeIndex:
 
 # --- loading the resume -----------------------------------------------------------
 
+def _docx_to_text(path: Path) -> str:
+    """Word resumes have no '-' or '**' markers, so rebuild them from styles: headings, bullets, bold job lines."""
+    import docx
+    out = []
+    for p in docx.Document(str(path)).paragraphs:
+        t = p.text.strip()
+        if not t:
+            out.append("")
+            continue
+        style = (p.style.name if p.style is not None else "").lower()
+        runs = [r for r in p.runs if r.text.strip()]
+        all_bold = bool(runs) and all(r.bold or (r.style is not None and "strong" in r.style.name.lower()) for r in runs)
+        if style.startswith(("heading", "title")) or (t.isupper() and len(t) < 40):
+            out += ["", f"## {t.title() if t.isupper() else t}"]
+        elif "list" in style or t[:1] in "-*•▪●◦" or p._p.pPr is not None and p._p.pPr.numPr is not None:
+            out.append(f"- {t.lstrip('-*•▪●◦ ').strip()}")
+        elif all_bold and len(t) < 160:
+            out += ["", f"**{t}**"]
+        else:
+            out += [t, ""]
+    return "\n".join(out)
+
+
 def read_resume_file(path: Path) -> str:
     suffix = path.suffix.lower()
     if suffix == ".pdf":
         from pypdf import PdfReader
         return "\n".join(page.extract_text() or "" for page in PdfReader(str(path)).pages)
     if suffix == ".docx":
-        import docx
-        return "\n".join(p.text for p in docx.Document(str(path)).paragraphs)
+        return _docx_to_text(path)
     return path.read_text(encoding="utf-8", errors="replace")
 
 

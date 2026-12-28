@@ -17,10 +17,19 @@ type Turn =
 type Health = { model: string; api_key_set: boolean; resume: string; resume_chunks: number; retrieval: string };
 
 type Requirement = { requirement: string; importance: string; status: string; relevance: number; evidence: string | null };
+type TailorResult = {
+  version_id: number; score_before: number; score_after: number; best_version_id: number; best_score: number;
+  changes: { requirement: string; before: string; after: string }[];
+  accepted: { chunk_id: string; before: string; after: string }[];
+  rejected: { chunk_id: string; proposed: string; reason: string }[];
+  still_weak: { requirement: string; status: string }[];
+  download: string;
+};
 type ScoreResult = { score: number; summary: Record<string, number>; missing_must_haves: string[]; requirements: Requirement[]; retrieval: string };
 
 const EXAMPLES = [
   "Score my resume against this job post: (paste the post here)",
+  "Tailor my resume for this job to the highest truthful score: (paste the post here)",
   "List my tracked applications",
   "Mark application 1 as applied",
   "Draft a short LinkedIn note to the hiring manager for that role",
@@ -30,6 +39,8 @@ const TOOL_LABEL: Record<string, string> = {
   read_job_post: "Reading job post",
   search_resume: "Searching resume",
   score_resume: "Scoring resume",
+  get_resume_chunks: "Reading resume sections",
+  tailor_resume: "Tailoring resume",
   save_outreach_draft: "Saving outreach draft",
   track_application: "Updating tracker",
 };
@@ -62,13 +73,55 @@ function ScoreCard({ r }: { r: ScoreResult }) {
   );
 }
 
+function TailorCard({ r }: { r: TailorResult }) {
+  const up = r.score_after - r.score_before;
+  return (
+    <div style={{ padding: "4px 10px 8px" }}>
+      <div className="score">
+        <span className="muted">Match</span>
+        <span className="big">{r.score_before}</span><span className="muted">→</span>
+        <span className="big">{r.score_after}</span>
+        <span className={`badge ${up > 0 ? "good" : ""}`}>{up > 0 ? `+${up}` : "no change"}</span>
+        <a className="btn" href={`${API}${r.download}`} style={{ marginLeft: "auto", textDecoration: "none" }}>
+          Download .docx (v{r.version_id})
+        </a>
+        <a href={`${API}${r.download}?fmt=md`} style={{ fontSize: 13 }}>.md</a>
+      </div>
+      {r.best_version_id !== r.version_id && (
+        <div className="guard">Best so far is v{r.best_version_id} ({r.best_score}). <a href={`${API}/api/resume-versions/${r.best_version_id}/download`}>Download it</a></div>
+      )}
+      {r.changes.length > 0 && (
+        <div className="meta" style={{ marginTop: 0 }}>
+          {r.changes.map((c) => <span key={c.requirement} className="badge good">{c.requirement}: {c.before} → {c.after}</span>)}
+        </div>
+      )}
+      {r.accepted.length > 0 && <h3 style={{ fontSize: 13, margin: "10px 0 4px" }}>Rewrites ({r.accepted.length})</h3>}
+      {r.accepted.map((a) => (
+        <div key={a.chunk_id} className="diff">
+          <div className="del">{a.before}</div>
+          <div className="add">{a.after}</div>
+        </div>
+      ))}
+      {r.rejected.length > 0 && <h3 style={{ fontSize: 13, margin: "10px 0 4px" }}>Rejected by the honesty check ({r.rejected.length})</h3>}
+      {r.rejected.map((x) => (
+        <div key={x.chunk_id} className="guard">🛡 <span className="mono">{x.chunk_id}</span>: {x.reason}
+          <div className="muted" style={{ fontSize: 12 }}>{x.proposed}</div></div>
+      ))}
+      {r.still_weak.length > 0 && (
+        <div className="meta">Still not covered: {r.still_weak.map((w) => `${w.requirement} (${w.status})`).join(" · ")}</div>
+      )}
+    </div>
+  );
+}
+
 function ToolView({ p }: { p: ToolPart }) {
   const icon = p.status === "running" ? "⏳" : p.status === "ok" ? "✓" : p.status === "blocked" ? "🛡" : "✗";
   const tone = p.status === "ok" ? "good" : p.status === "running" ? "" : p.status === "blocked" ? "warn" : "bad";
   const score = p.name === "score_resume" && p.status === "ok" ? (p.result as ScoreResult) : null;
+  const tailored = p.name === "tailor_resume" && p.status === "ok" ? (p.result as TailorResult) : null;
   const flags = p.name === "read_job_post" && p.status === "ok" ? (p.result as { guardrail_flags: string[] }).guardrail_flags : [];
   return (
-    <details className="tool" open={!!score}>
+    <details className="tool" open={!!score || !!tailored}>
       <summary>
         <span className={`badge ${tone}`}>{icon} {p.status}</span>
         <strong>{TOOL_LABEL[p.name] ?? p.name}</strong>
@@ -77,6 +130,7 @@ function ToolView({ p }: { p: ToolPart }) {
         {flags.length > 0 && <span className="badge warn">⚠ {flags.length} injection flag{flags.length > 1 ? "s" : ""}</span>}
       </summary>
       {score && <div style={{ padding: "4px 10px 8px" }}><ScoreCard r={score} /></div>}
+      {tailored && <TailorCard r={tailored} />}
       {flags.length > 0 && <div className="guard" style={{ margin: "0 10px 8px" }}>Guardrails flagged this post: {flags.join("; ")}. It&apos;s treated as data only.</div>}
       {p.status !== "running" && (
         <details className="raw">

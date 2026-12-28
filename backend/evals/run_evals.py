@@ -160,7 +160,11 @@ def main():
     parser.add_argument("--live", action="store_true", help="also run the real agent (needs ANTHROPIC_API_KEY)")
     args = parser.parse_args()
 
-    db.use_database(Path(tempfile.mkdtemp()) / "evals.db")
+    # Evals always run on the sample resume in a temporary folder, never on your real data.
+    tmp = Path(tempfile.mkdtemp())
+    config.DATA_DIR = tmp
+    config.RESUME_PATH = tmp / "resume.md"
+    db.use_database(tmp / "evals.db")
     rag._index = None
     results = [suite_retrieval(), suite_scoring(), suite_injection()]
     if args.live:

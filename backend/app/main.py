@@ -8,7 +8,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel
 
 from . import config, db, rag
@@ -99,8 +99,32 @@ async def upload_resume(file: UploadFile = File(...)):
         raise HTTPException(400, "Couldn't read enough text from that file (scanned PDFs aren't supported).")
     config.RESUME_PATH.parent.mkdir(parents=True, exist_ok=True)
     config.RESUME_PATH.write_text(text, encoding="utf-8")
+    # Keep the original file so tailored .docx files can reuse its formatting.
+    for ext in (".docx", ".pdf", ".md", ".txt"):
+        (config.DATA_DIR / f"resume_original{ext}").unlink(missing_ok=True)
+    (config.DATA_DIR / f"resume_original{suffix}").write_bytes(data)
     idx = rag.set_resume_text(text, file.filename or "resume")
     return {"resume": idx.source, "chunks": len(idx.chunks), "retrieval": idx.mode}
+
+
+@app.get("/api/resume-versions")
+def resume_versions():
+    return [{k: v for k, v in r.items() if k != "file_path"} for r in db.list_resume_versions()]
+
+
+@app.get("/api/resume-versions/{version_id}/download")
+def download_resume_version(version_id: int, fmt: str = "docx"):
+    v = db.get_resume_version(version_id)
+    if not v:
+        raise HTTPException(404, "not found")
+    if fmt == "md":
+        return PlainTextResponse(v["text"], headers={
+            "Content-Disposition": f'attachment; filename="resume_v{version_id}.md"'})
+    path = Path(v["file_path"] or "")
+    if not path.exists():
+        raise HTTPException(404, "file missing; tailor again to regenerate it")
+    return FileResponse(path, filename=path.name,
+                        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
 
 
 @app.get("/api/metrics")

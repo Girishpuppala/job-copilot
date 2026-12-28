@@ -41,6 +41,18 @@ CREATE TABLE IF NOT EXISTS drafts (
     body TEXT NOT NULL,
     flags TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS resume_versions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created REAL NOT NULL,
+    job_id INTEGER,
+    application_id INTEGER,
+    base_source TEXT,
+    text TEXT NOT NULL,
+    score_before INTEGER,
+    score_after INTEGER,
+    edits TEXT NOT NULL,       -- JSON {chunk_id: new_text}, the accepted rewrites
+    file_path TEXT
+);
 CREATE TABLE IF NOT EXISTS llm_calls (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ts REAL NOT NULL,
@@ -206,3 +218,13 @@ def log_guardrail(conversation_id, kind, detail) -> None:
     with tx() as c:
         c.execute("INSERT INTO guardrail_events (ts, conversation_id, kind, detail) VALUES (?,?,?,?)",
                   (time.time(), conversation_id, kind, detail[:500]))
+
+
+def list_resume_versions() -> list[dict]:
+    return rows("SELECT id, created, job_id, application_id, base_source, score_before, score_after, file_path"
+                " FROM resume_versions ORDER BY created DESC")
+
+
+def get_resume_version(version_id: int) -> dict | None:
+    found = rows("SELECT * FROM resume_versions WHERE id = ?", (version_id,))
+    return found[0] if found else None
