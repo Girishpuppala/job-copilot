@@ -23,21 +23,21 @@
     "median": 0.557,
     "p90": 0.686,
     "dense_chunk": "projects-1",
-    "final_rel": 0.852,
-    "final_chunk": "projects-1",
+    "final_rel": 0.812,
+    "final_chunk": "skills-2",
     "want": ""
   },
   {
     "case": "strong match",
     "req": "Building RAG systems with LLM APIs",
     "imp": "must",
-    "kw_best": 0.38,
+    "kw_best": 0.59,
     "dense_best": 0.798,
     "dense_2nd": 0.71,
     "median": 0.617,
     "p90": 0.683,
     "dense_chunk": "skills-3",
-    "final_rel": 1.0,
+    "final_rel": 0.798,
     "final_chunk": "skills-3",
     "want": ""
   },
@@ -79,7 +79,7 @@
     "median": 0.52,
     "p90": 0.583,
     "dense_chunk": "skills-1",
-    "final_rel": 0.413,
+    "final_rel": 0.207,
     "final_chunk": "skills-1",
     "want": "missing"
   },
@@ -93,7 +93,7 @@
     "median": 0.528,
     "p90": 0.598,
     "dense_chunk": "skills-5",
-    "final_rel": 1.0,
+    "final_rel": 0.772,
     "final_chunk": "skills-5",
     "want": ""
   },
@@ -115,14 +115,14 @@
     "case": "weak match",
     "req": "8+ years building production web applications",
     "imp": "must",
-    "kw_best": 0.35,
+    "kw_best": 0.3,
     "dense_best": 0.71,
     "dense_2nd": 0.689,
     "median": 0.634,
     "p90": 0.688,
     "dense_chunk": "skills-2",
-    "final_rel": 0.349,
-    "final_chunk": "summary-1",
+    "final_rel": 1.0,
+    "final_chunk": "skills-4",
     "want": ""
   },
   {
@@ -135,7 +135,7 @@
     "median": 0.577,
     "p90": 0.652,
     "dense_chunk": "skills-5",
-    "final_rel": 0.817,
+    "final_rel": 0.681,
     "final_chunk": "skills-5",
     "want": ""
   },
@@ -149,7 +149,7 @@
     "median": 0.576,
     "p90": 0.594,
     "dense_chunk": "skills-3",
-    "final_rel": 0.216,
+    "final_rel": 0.108,
     "final_chunk": "skills-3",
     "want": "missing"
   },
@@ -163,7 +163,7 @@
     "median": 0.578,
     "p90": 0.663,
     "dense_chunk": "projects-1",
-    "final_rel": 0.664,
+    "final_rel": 0.332,
     "final_chunk": "projects-1",
     "want": ""
   },
@@ -177,8 +177,8 @@
     "median": 0.611,
     "p90": 0.651,
     "dense_chunk": "skills-2",
-    "final_rel": 0.245,
-    "final_chunk": "skills-2",
+    "final_rel": 0.509,
+    "final_chunk": "skills-5",
     "want": ""
   },
   {
@@ -191,7 +191,7 @@
     "median": 0.541,
     "p90": 0.596,
     "dense_chunk": "projects-1",
-    "final_rel": 0.245,
+    "final_rel": 0.123,
     "final_chunk": "projects-1",
     "want": "missing"
   },
@@ -205,7 +205,7 @@
     "median": 0.526,
     "p90": 0.588,
     "dense_chunk": "projects-2",
-    "final_rel": 0.259,
+    "final_rel": 0.13,
     "final_chunk": "experience-8",
     "want": ""
   },

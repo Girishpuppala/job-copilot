@@ -19,6 +19,7 @@ from . import config
 
 log = logging.getLogger("copilot.rag")
 
+FILLER_WEIGHT = 0.3
 DENSE_MARGIN = float(__import__("os").environ.get("COPILOT_DENSE_MARGIN", "0.04"))
 DENSE_SPREAD = float(__import__("os").environ.get("COPILOT_DENSE_SPREAD", "0.14"))
 
@@ -79,9 +80,11 @@ def tokenize(text: str) -> list[str]:
         w = w.strip(".-")
         if not w or w in _STOP:
             continue
-        w = _SYNONYMS.get(w, w)
-        out.append(_stem(w))
-        if "-" in w:
+        mapped = _SYNONYMS.get(w)
+        out.append(_stem(mapped or w))
+        # Split hyphenated words the text actually contains ("retrieval-augmented"), but never a synonym's
+        # expansion: "aws" -> "amazon-web-services" must not turn AWS into evidence of "web" experience.
+        if "-" in w and mapped is None:
             out.extend(_stem(_SYNONYMS.get(p, p)) for p in w.split("-") if p and p not in _STOP)
     return out
 
@@ -251,11 +254,13 @@ class ResumeIndex:
         #  - dense: how far a chunk's similarity stands out above the median chunk for this query.
         #    Embedding models give even unrelated text similarities around 0.5-0.7, so a fixed cutoff
         #    would over-credit; comparing against the resume's own median is self-calibrating.
-        # Filler words in a requirement ("strong", "years", "experience") aren't evidence; ignore them unless
-        # the requirement is nothing but filler (e.g. "5+ years professional software engineering").
-        q_set = {t for t in q_tokens if t not in REQUIREMENT_FILLER and not t[0].isdigit()} or set(q_tokens)
-        total_idf = sum(self.bm25.idf.get(t, 2.5) for t in q_set) or 1.0
-        keyword_rel = [sum(self.bm25.idf.get(t, 2.5) for t in q_set & set(c.tokens)) / total_idf for c in self.chunks]
+        # Filler words in a requirement ("strong", "years", "production") are weak evidence: weight them 0.3 so
+        # they can't dominate, without dropping them (dropping can shrink a requirement to one word).
+        # Numbers ("5+", "8+") are never keyword evidence.
+        q_set = {t for t in q_tokens if not t[0].isdigit()} or set(q_tokens)
+        weight = {t: (FILLER_WEIGHT if t in REQUIREMENT_FILLER else 1.0) * self.bm25.idf.get(t, 2.5) for t in q_set}
+        total_idf = sum(weight.values()) or 1.0
+        keyword_rel = [sum(weight[t] for t in q_set & set(c.tokens)) / total_idf for c in self.chunks]
         dense_rel = None
         if dense:
             median = sorted(dense)[len(dense) // 2]

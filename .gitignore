@@ -16,3 +16,8 @@ frontend/out/
 # os
 .DS_Store
 Thumbs.db
+# personal files the app creates: never commit
+backend/data/resume_original.*
+backend/data/tailored/
+ci-log.txt
+ci-summary.txt

@@ -168,3 +168,11 @@ def test_embeddings_cannot_replace_keyword_evidence():
     assert grade(combine_relevance(0.38, 1.0)) == "covered"   # RAG: weak keywords, strong meaning
     assert grade(combine_relevance(1.0, 0.2)) == "covered"    # exact keyword match always counts
     assert combine_relevance(0.5, None) == 0.5                # keyword-only mode unchanged
+
+
+def test_synonym_expansions_are_not_split_into_evidence():
+    from app.rag import get_index, tokenize
+    assert "web" not in tokenize("AWS, Kubernetes, Docker")          # AWS is not "web" experience
+    assert "retrieval" in tokenize("retrieval-augmented generation")  # literal hyphenated words still split
+    top = get_index().search("8+ years building production web applications", 1)[0]
+    assert top["relevance"] < 0.30                                     # sample resume has no web-app evidence

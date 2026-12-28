@@ -24,9 +24,10 @@ for case in CASES["scoring"]:
     for req in case["requirements"]:
         q = req["text"]
         dense = idx._dense_scores(q) or []
-        toks = set(rag.tokenize(q))
-        total = sum(idx.bm25.idf.get(t, 2.5) for t in toks) or 1.0
-        kw = [sum(idx.bm25.idf.get(t, 2.5) for t in toks & set(c.tokens)) / total for c in idx.chunks]
+        toks = {t for t in rag.tokenize(q) if not t[0].isdigit()} or set(rag.tokenize(q))
+        wt = {t: (rag.FILLER_WEIGHT if t in rag.REQUIREMENT_FILLER else 1.0) * idx.bm25.idf.get(t, 2.5) for t in toks}
+        total = sum(wt.values()) or 1.0
+        kw = [sum(wt[t] for t in toks & set(c.tokens)) / total for c in idx.chunks]
         srt = sorted(dense)
         median = srt[len(srt) // 2] if srt else 0
         best = max(range(len(dense)), key=lambda i: dense[i]) if dense else 0
