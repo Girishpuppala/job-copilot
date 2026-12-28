@@ -75,7 +75,9 @@ def test_rounds_accumulate_and_best_version_is_kept():
     assert {a["chunk_id"] for a in r2["accepted"]} == {"skills-5", "summary-1"}  # round 1 edit kept
     assert r2["score_after"] >= r1["score_after"]
     r3 = asyncio.run(tailor_resume(ctx, {"skills-5": "Frontend: React, Next.js, Rust"}))  # a bad round
-    assert r3["best_version_id"] == r2["version_id"] and r3["best_score"] == r2["score_after"]
+    best = max(r1["score_after"], r2["score_after"])
+    assert r3["best_score"] == best                                   # a bad round never replaces the best
+    assert r3["best_version_id"] in (r1["version_id"], r2["version_id"])
 
 
 def test_uploaded_docx_formatting_is_preserved(tmp_path):

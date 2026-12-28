@@ -56,12 +56,30 @@ stakeholders business problem problems solution solutions support supporting imp
 communication written verbal environment fast-paced fast paced startup company role responsibilities bachelor
 master degree equivalent field related plus nice preferred required requirement requirements least minimum etc
 practices best practice process processes tool tooling tools technology technologies stack framework frameworks
-writing write tests testing tested operate operating run running real-world world day-to-day background
+writing write operate operating run running real-world world day-to-day background programming program
+language languages concept concepts fundamental fundamentals principle principles library libraries technique
+techniques method methods approach approaches capability capabilities area areas domain domains exposure
+proficiency fluency fluent depth understand demonstrated demonstrate hands-on familiarity comfortable passion
+passionate interest interested motivated self-starter independently independent detail-oriented attention
+excellent outstanding solid effective effectively ideal ideally similar such like including include e.g eg i.e ie
+use using used utilize utilizing leverage leveraging apply applying applied relevant related equivalent
 """.split())
+REQUIREMENT_FILLER |= {""}  # placeholder; stemmed copies are added after _stem is defined
 
 
 def _stem(w: str) -> str:
-    """A very small stemmer: mentoring/mentored/mentors -> mentor."""
+    """A very small stemmer: mentoring/mentored/mentors -> mentor; cite/cites/cited/citing -> cit."""
+    s = _stem_suffix(w)
+    if s != w:
+        s = _stem_suffix(s)  # "embeddings" -> "embedding" -> "embedd"
+    if len(s) > 3 and s.endswith("e") and not s.endswith("ee"):
+        s = s[:-1]
+    if len(s) > 3 and s[-1] == s[-2] and s[-1] not in "aeiouls":  # shipped -> shipp -> ship
+        s = s[:-1]
+    return s
+
+
+def _stem_suffix(w: str) -> str:
     if len(w) > 5 and w.endswith("ing"):
         return w[:-3]
     if len(w) > 4 and w.endswith("ed") and not w.endswith("eed"):
@@ -71,6 +89,11 @@ def _stem(w: str) -> str:
     if len(w) > 4 and w.endswith("s") and not w.endswith(("ss", "us", "is")):
         return w[:-1]
     return w
+
+
+REQUIREMENT_FILLER |= {_stem_suffix(w) for w in list(REQUIREMENT_FILLER)}
+REQUIREMENT_FILLER |= {_stem(w) for w in list(REQUIREMENT_FILLER)}
+REQUIREMENT_FILLER.discard("")
 
 
 def tokenize(text: str) -> list[str]:
@@ -89,6 +112,20 @@ def tokenize(text: str) -> list[str]:
     return out
 
 
+# Skills that imply other skills: a bullet about "RAG" is evidence of "retrieval". Applied to resume chunks
+# only (never to requirements), so they can't make a requirement easier than the resume supports.
+IMPLIES = {
+    "rag": ["retrieval", "generation", "llm"], "bm25": ["retrieval", "search"], "pgvector": ["vector", "retrieval"],
+    "qdrant": ["vector", "retrieval"], "embedding": ["vector"], "llm-as-judg": ["eval", "judg"], "ragas": ["eval"],
+    "langfuse": ["observability", "tracing", "monitoring"], "phoenix": ["observability", "tracing"],
+    "cloudwatch": ["monitoring", "aws"], "sagemaker": ["aws", "ml"], "emr": ["aws"], "eks": ["kubernetes", "aws"],
+    "gitlab": ["ci"], "github-action": ["ci", "ci-cd"], "ci-cd": ["ci"], "pyspark": ["spark", "python"],
+    "fastapi": ["python", "api"], "django": ["python"], "pandas": ["python"], "xgboost": ["ml"],
+    "scikit-learn": ["ml"], "pytorch": ["ml", "deep"], "tensorflow": ["ml", "deep"], "claude": ["llm"],
+    "openai": ["llm"], "llamaindex": ["llm", "rag"], "next.j": ["react"], "postgresql": ["sql"], "mysql": ["sql"],
+}
+
+
 @dataclass
 class Chunk:
     id: str
@@ -104,10 +141,21 @@ class Chunk:
         return bool(self.body)
 
 
+_MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?"
+DATE_RANGE = re.compile(
+    rf"(?:{_MONTH}\s+|\d{{1,2}}/)?((?:19|20)\d{{2}})\s*(?:–|—|-|to)\s*(?:(?:{_MONTH}\s+|\d{{1,2}}/)?((?:19|20)\d{{2}})|(present|current|now|today))",
+    re.IGNORECASE)
+_SKILL_LABEL = re.compile(r"^[A-Z][\w &/+().,-]{1,40}:\s+\S")
+
+
+def _ends_sentence(line: str) -> bool:
+    return bool(re.search(r"[.!?]['\")\]]*$", line.strip()))
+
+
 def chunk_resume(text: str) -> list[Chunk]:
     """One chunk per bullet or paragraph, each labelled with its section and (in Experience) its job.
     Small chunks make the evidence for each requirement precise."""
-    chunks, section, context = [], "Summary", ""
+    chunks, section, context = [], "Header", ""  # text before the first heading: name and contact lines
     para: list[tuple[int, str]] = []
     counter = Counter()
 
@@ -128,7 +176,15 @@ def chunk_resume(text: str) -> list[Chunk]:
             para.clear()
 
     experience = lambda: section.lower() in ("experience", "work experience", "professional experience", "employment")
-    for i, raw in enumerate(text.splitlines()):
+    all_lines = text.splitlines()
+
+    def next_nonblank(i: int) -> str:
+        for nxt in all_lines[i + 1:]:
+            if nxt.strip():
+                return nxt.strip()
+        return ""
+
+    for i, raw in enumerate(all_lines):
         line = raw.strip()
         heading = re.match(r"^#{1,6}\s+(.*)$", line) or re.match(r"^([A-Z][A-Z &/]{3,})\s*:?$", line)
         if heading:
@@ -151,12 +207,34 @@ def chunk_resume(text: str) -> list[Chunk]:
         elif bullet:
             flush_para()
             para.append((i, bullet.group(2)))  # continuation lines below get joined to this bullet
+        elif DATE_RANGE.search(line) and len(line.split()) <= 25 and not _ends_sentence(line):
+            # "J.P. Morgan Chase, OH | Mar 2025 – Current | AI/ML Engineer": a job header (plain-text resumes)
+            flush_para()
+            context = line.replace("**", "").strip()
         else:
+            starts_new = (not para) or (
+                (_ends_sentence(para[-1][1]) and (line[:1].isupper() or line[:1].isdigit()))
+                or (_SKILL_LABEL.match(line) and not re.search(r"[,&+/]$", para[-1][1].strip())))
+            nxt = next_nonblank(i)
+            is_title = (section.lower() == "projects" and (not para or _ends_sentence(para[-1][1]))
+                        and not re.search(r"[.!?,;:]$", line) and nxt[:1].isupper() and len(line.split()) <= 30)
+            if is_title:  # "DocuMind: Cited Q&A over ... (live demo)": a project header
+                flush_para()
+                context = line
+                continue
+            if para and starts_new:
+                flush_para()
             para.append((i, line))
     flush_para()
     for c in chunks:
-        c.tokens = tokenize(f"{c.section} {c.text}")
+        toks = tokenize(f"{c.section} {c.text}")
+        implied = [t for tok in toks for imp in IMPLIES.get(tok, []) for t in tokenize(imp)]
+        c.tokens = toks + implied
     return chunks
+
+
+# Implication keys are written plainly above; store them in the tokenizer's stemmed form.
+IMPLIES = {tokenize(k)[0]: v for k, v in IMPLIES.items() if tokenize(k)}
 
 
 class BM25:
@@ -206,6 +284,67 @@ def _normalize(vectors):
     return v / (np.linalg.norm(v, axis=1, keepdims=True) + 1e-9)
 
 
+def keyword_coverage(keywords: list, chunk_tokens: list[str]) -> float:
+    """Share of keyword groups a chunk satisfies. A group is "a|b|c" (any one is enough); a multi-word
+    alternative ("hugging face") needs all its words. An alternative may carry a credit, "cite~0.5", used for
+    synonyms the job post itself doesn't name. Groups made only of filler words count 0.3."""
+    toks = set(chunk_tokens)
+    got = total = 0.0
+    for group in keywords:
+        alts = []
+        for a in str(group).split("|"):
+            a, _, credit = a.strip().partition("~")
+            t = tokenize(a)
+            if t:
+                alts.append((t, float(credit) if credit else 1.0))
+        if not alts:
+            continue
+        w = FILLER_WEIGHT if all(t in REQUIREMENT_FILLER for a, _ in alts for t in a) else 1.0
+        total += w
+        got += w * max((c for a, c in alts if set(a) <= toks), default=0.0)
+    return got / total if total else 0.0
+
+
+def resume_years(text: str) -> tuple[float, str]:
+    """Years of work experience from date ranges in job headers (overlaps merged), or the years stated
+    in the summary ("7 years of experience"), whichever is larger. Education dates are ignored."""
+    import datetime as _dt
+    now = _dt.date.today()
+    spans = []
+    section = ""
+    for line in text.splitlines():
+        h = re.match(r"^#{1,6}\s+(.*)$", line.strip()) or re.match(r"^([A-Z][A-Z &/]{3,})\s*:?$", line.strip())
+        if h:
+            section = h.group(1).lower()
+            continue
+        if any(w in section for w in ("education", "certification", "project")):
+            continue
+        for m in DATE_RANGE.finditer(line):
+            start = int(m.group(1))
+            end = now.year + now.month / 12 if m.group(3) else float(int(m.group(2)))  # "2017 - 2019" ~ 2 years
+            start_month = re.match(_MONTH, m.group(0), re.I)
+            months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+            if start_month:
+                start += months.index(start_month.group(0)[:3].lower()) / 12
+            end_month = re.search(rf"(?:–|—|-|to)\s*({_MONTH})", m.group(0), re.I)
+            if end_month and not m.group(3):
+                end = int(m.group(2)) + (months.index(end_month.group(1)[:3].lower()) + 1) / 12
+            if end > start:
+                spans.append((start, end))
+    spans.sort()
+    merged = []
+    for a, b in spans:
+        if merged and a <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+        else:
+            merged.append((a, b))
+    computed = sum(b - a for a, b in merged)
+    stated = max([int(x) for x in re.findall(r"(\d{1,2})\+?\s*(?:years|yrs)\b", text[:1500], re.I)] or [0])
+    if stated > computed:
+        return float(stated), f"{stated}+ years stated on your resume"
+    return round(computed, 1), f"about {computed:.1f} years from your job dates"
+
+
 def combine_relevance(keyword: float, dense: float | None) -> float:
     """Embeddings support keyword evidence; they can't replace it.
 
@@ -241,11 +380,12 @@ class ResumeIndex:
         q = _normalize(list(_Embedder.get().query_embed([query])))[0]
         return (self.vectors @ q).tolist()
 
-    def search(self, query: str, k: int = 4) -> list[dict]:
-        """Top-k chunks with a 0-1 relevance score, fused from BM25 and dense rankings."""
+    def search(self, query: str, k: int = 4, keywords: list[str] | None = None) -> list[dict]:
+        """Top-k chunks with a 0-1 relevance score, fused from BM25 and dense rankings.
+        keywords: optional skill groups, e.g. ["python", "aws|gcp|azure"] (see keyword_coverage)."""
         if not self.chunks:
             return []
-        q_tokens = tokenize(query)
+        q_tokens = tokenize(query + " " + " ".join(k.replace("|", " ") for k in keywords or []))
         bm = self.bm25.scores(q_tokens)
         dense = self._dense_scores(query)
 
@@ -257,10 +397,15 @@ class ResumeIndex:
         # Filler words in a requirement ("strong", "years", "production") are weak evidence: weight them 0.3 so
         # they can't dominate, without dropping them (dropping can shrink a requirement to one word).
         # Numbers ("5+", "8+") are never keyword evidence.
-        q_set = {t for t in q_tokens if not t[0].isdigit()} or set(q_tokens)
-        weight = {t: (FILLER_WEIGHT if t in REQUIREMENT_FILLER else 1.0) * self.bm25.idf.get(t, 2.5) for t in q_set}
-        total_idf = sum(weight.values()) or 1.0
-        keyword_rel = [sum(weight[t] for t in q_set & set(c.tokens)) / total_idf for c in self.chunks]
+        # Coverage uses equal weights, not IDF: a skill that appears all over your resume ("Python") must count
+        # as fully as a rare one. IDF is still used above for ranking.
+        if keywords:
+            keyword_rel = [keyword_coverage(keywords, c.tokens) for c in self.chunks]
+        else:
+            q_set = {t for t in q_tokens if not t[0].isdigit()} or set(q_tokens)
+            weight = {t: (FILLER_WEIGHT if t in REQUIREMENT_FILLER else 1.0) for t in q_set}
+            total = sum(weight.values()) or 1.0
+            keyword_rel = [sum(weight[t] for t in q_set & set(c.tokens)) / total for c in self.chunks]
         dense_rel = None
         if dense:
             median = sorted(dense)[len(dense) // 2]
@@ -276,7 +421,7 @@ class ResumeIndex:
 
         # Fusion picks a wide candidate pool; the final order is by relevance (fusion breaks ties).
         results = []
-        for i, fused in rrf.most_common(max(k * 3, 8)):
+        for i, fused in rrf.most_common():
             rel = combine_relevance(keyword_rel[i], dense_rel[i] if dense_rel else None)
             c = self.chunks[i]
             results.append({"chunk_id": c.id, "section": c.section, "text": c.text,

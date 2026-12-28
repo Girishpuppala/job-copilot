@@ -65,10 +65,11 @@ TOOL_SPECS = [
     },
     {
         "name": "score_resume",
-        "description": "Score how well the resume matches a job. First extract the job's requirements yourself, "
-                       "then pass them here. For each requirement the tool retrieves resume evidence and grades it "
-                       "covered / partial / missing; the overall score (0-100) weights must-haves 2x. Base your "
-                       "assessment on this tool's result, not on your own guess.",
+        "description": "Score how well the resume matches a job. First extract the job's requirements yourself "
+                       "(one per distinct skill area, 6-14 total), with their keywords and min_years, then pass them "
+                       "here. For each requirement the tool retrieves resume evidence and grades it covered / partial "
+                       "/ missing; years requirements are checked against the resume's job dates. The overall score "
+                       "(0-100) weights must-haves 2x. Base your assessment on this tool's result, not your own guess.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -78,8 +79,20 @@ TOOL_SPECS = [
                     "items": {
                         "type": "object",
                         "properties": {
-                            "text": {"type": "string", "description": "One requirement, short, e.g. '5+ years Python'."},
+                            "text": {"type": "string", "description": "One requirement, in the job post's words."},
                             "importance": {"type": "string", "enum": ["must", "nice"]},
+                            "keywords": {
+                                "type": "array", "items": {"type": "string"},
+                                "description": "The specific skills/tools that requirement asks for, lowercase, with "
+                                               "'|' between alternatives where ANY one is enough. Leave out generic "
+                                               "words (strong, programming, experience, skills). Examples: 'Strong "
+                                               "programming skills in Python' -> ['python']; 'NLP libraries such as "
+                                               "Hugging Face, NLTK or SpaCy' -> ['hugging face|nltk|spacy']; 'Python "
+                                               "and SQL' -> ['python', 'sql']; 'cloud platforms (AWS, GCP)' -> "
+                                               "['aws|gcp|azure|google cloud']. Only add alternatives the post names, "
+                                               "except for categories like 'a major cloud provider'."},
+                            "min_years": {"type": "integer",
+                                          "description": "Years of experience asked for, if any (e.g. 4 for '4+ years')."},
                         },
                         "required": ["text", "importance"],
                     },
@@ -224,36 +237,93 @@ def grade(relevance: float) -> str:
     return "covered" if relevance >= COVERED else "partial" if relevance >= PARTIAL else "missing"
 
 
+# Words that make a requirement a category ("cloud platforms", "ML frameworks"): only then may the model list
+# alternatives that the job post itself doesn't name (e.g. "aws|gcp|azure" for "cloud platforms").
+CATEGORY_WORDS = set(rag.tokenize(
+    "cloud platform provider framework library tool database datastore language ml machine learning nlp llm ai "
+    "vector search ci cd ci-cd test testing orchestration container frontend backend queue messaging streaming "
+    "observability monitoring warehouse etl pipeline data visualization bi agent coding model deep industry "
+    "regulated domain sector infrastructure iac devops version control"))
+_YEARS = re.compile(r"(\d{1,2})\s*\+?\s*(?:or more\s+)?(?:years?|yrs)\b", re.I)
+
+
 def _normalize_requirements(requirements: list) -> list[dict]:
     out = []
     for req in requirements[:25]:
         if isinstance(req, str):
             req = {"text": req, "importance": "must"}
         text = str(req.get("text", "")).strip()
-        if text:
-            out.append({"text": text, "importance": req.get("importance") if req.get("importance") in WEIGHTS else "must"})
+        if not text:
+            continue
+        item = {"text": text, "importance": req.get("importance") if req.get("importance") in WEIGHTS else "must"}
+        text_tokens = set(rag.tokenize(text))
+        is_category = bool(text_tokens & CATEGORY_WORDS)
+        groups, dropped = [], []
+        for group in req.get("keywords") or []:
+            alts = [a.strip() for a in str(group).split("|") if a.strip()]
+            named = [a for a in alts if set(rag.tokenize(a)) <= text_tokens]
+            extra = [a for a in alts if a not in named]
+            if not named and not is_category:
+                dropped.append(group)  # keyword unrelated to the requirement's own words: ignore it
+                continue
+            # Synonyms the post doesn't name ("cite" for "quotes") earn half credit, unless the requirement is
+            # a category ("cloud platforms"), where naming members is the point.
+            keep = alts if is_category else named + [f"{a}~0.5" for a in extra]
+            groups.append("|".join(keep))
+        if groups:
+            item["keywords"] = groups
+        if dropped:
+            item["ignored_keywords"] = dropped
+        years = req.get("min_years")
+        if years is None:
+            m = _YEARS.search(text)
+            years = int(m.group(1)) if m else None
+        if years:
+            item["min_years"] = int(years)
+        out.append(item)
     return out
 
 
 def score_with_index(idx: rag.ResumeIndex, requirements: list[dict]) -> dict:
     graded, earned, possible = [], 0.0, 0.0
+    years_have, years_note = rag.resume_years(idx.text)
     for req in requirements:
-        hits = idx.search(req["text"], k=2)
+        skill_terms = [t for t in rag.tokenize(req["text"])
+                       if t not in rag.REQUIREMENT_FILLER and not t[0].isdigit()]
+        if not req.get("keywords") and not skill_terms and not req.get("min_years"):
+            # "Strong software engineering skills", "great communicator": nothing a resume can prove or disprove.
+            graded.append({"requirement": req["text"], "importance": req["importance"], "status": "general",
+                           "relevance": None, "evidence": "General requirement: judged in interviews, not scored.",
+                           "evidence_chunk": None})
+            continue
+        hits = idx.search(req["text"], k=2, keywords=req.get("keywords"))
         best = hits[0] if hits else {"relevance": 0.0, "text": "", "chunk_id": None}
         status = grade(best["relevance"])
+        evidence, chunk = (best["text"][:300], best["chunk_id"]) if status != "missing" else (None, None)
+        if req.get("min_years"):
+            need = req["min_years"]
+            y_status = "covered" if years_have >= need else "partial" if years_have >= max(need - 1.5, need * 0.7) else "missing"
+            if not req.get("keywords") and not skill_terms:
+                status, evidence, chunk = y_status, f"{years_note} (needs {need}+)", None
+            else:  # "8+ years of web development": need both the years and the skill
+                order = ["missing", "partial", "covered"]
+                status = order[min(order.index(status), order.index(y_status))]
+                evidence = f"{years_note} (needs {need}+)" + (f"; {evidence}" if evidence else "")
         weight = WEIGHTS[req["importance"]]
         possible += weight
         earned += weight * {"covered": 1.0, "partial": 0.5, "missing": 0.0}[status]
-        graded.append({
-            "requirement": req["text"], "importance": req["importance"], "status": status,
-            "relevance": best["relevance"],
-            "evidence": best["text"][:300] if status != "missing" else None,
-            "evidence_chunk": best["chunk_id"] if status != "missing" else None,
-        })
+        row = {"requirement": req["text"], "importance": req["importance"], "status": status,
+               "relevance": best["relevance"], "evidence": evidence, "evidence_chunk": chunk}
+        if req.get("keywords"):
+            row["keywords"] = req["keywords"]
+        if req.get("ignored_keywords"):
+            row["ignored_keywords"] = req["ignored_keywords"]
+        graded.append(row)
     return {
         "score": round(100 * earned / possible) if possible else 0,
         "retrieval": idx.mode,
-        "summary": {s: sum(1 for g in graded if g["status"] == s) for s in ("covered", "partial", "missing")},
+        "years_of_experience": years_have,
+        "summary": {s: sum(1 for g in graded if g["status"] == s) for s in ("covered", "partial", "missing", "general")},
         "missing_must_haves": [g["requirement"] for g in graded if g["importance"] == "must" and g["status"] == "missing"],
         "requirements": graded,
     }

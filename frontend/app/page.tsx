@@ -25,7 +25,7 @@ type TailorResult = {
   still_weak: { requirement: string; status: string }[];
   download: string;
 };
-type ScoreResult = { score: number; summary: Record<string, number>; missing_must_haves: string[]; requirements: Requirement[]; retrieval: string };
+type ScoreResult = { score: number; summary: Record<string, number>; missing_must_haves: string[]; requirements: Requirement[]; retrieval: string; years_of_experience?: number };
 
 const EXAMPLES = [
   "Score my resume against this job post: (paste the post here)",
@@ -54,15 +54,17 @@ function ScoreCard({ r }: { r: ScoreResult }) {
         <span className="muted">/ 100 match</span>
         <span className={`badge ${tone}`}>{r.score >= 70 ? "Strong" : r.score >= 45 ? "Partial" : "Weak"}</span>
         <span className="muted" style={{ fontSize: 12 }}>
-          {r.summary.covered} covered · {r.summary.partial} partial · {r.summary.missing} missing · {r.retrieval}
+          {r.summary.covered} covered · {r.summary.partial} partial · {r.summary.missing} missing
+          {r.summary.general ? ` · ${r.summary.general} not scored` : ""}{r.years_of_experience != null ? ` · ${r.years_of_experience} yrs experience` : ""} · {r.retrieval}
         </span>
       </div>
       <table className="reqs">
         <tbody>
           {r.requirements.map((q, i) => (
             <tr key={i}>
-              <td><span className={`badge ${q.status === "covered" ? "good" : q.status === "partial" ? "warn" : "bad"}`}>
-                {q.status === "covered" ? "✓" : q.status === "partial" ? "~" : "✗"} {q.status}</span></td>
+              <td><span className={`badge ${q.status === "covered" ? "good" : q.status === "partial" ? "warn" : q.status === "general" ? "" : "bad"}`}
+                title={q.status === "general" ? "Soft or generic requirement: not scored" : undefined}>
+                {q.status === "covered" ? "✓" : q.status === "partial" ? "~" : q.status === "general" ? "–" : "✗"} {q.status === "general" ? "not scored" : q.status}</span></td>
               <td>{q.requirement} {q.importance === "must" ? <span className="muted">(must)</span> : <span className="muted">(nice)</span>}</td>
               <td className="muted">{q.evidence ? q.evidence.slice(0, 120) + (q.evidence.length > 120 ? "…" : "") : "—"}</td>
             </tr>

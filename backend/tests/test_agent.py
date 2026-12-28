@@ -176,3 +176,80 @@ def test_synonym_expansions_are_not_split_into_evidence():
     assert "retrieval" in tokenize("retrieval-augmented generation")  # literal hyphenated words still split
     top = get_index().search("8+ years building production web applications", 1)[0]
     assert top["relevance"] < 0.30                                     # sample resume has no web-app evidence
+
+
+# --- scoring the way real job posts are written -------------------------------------------------------
+
+def _score(reqs, resume_text=None):
+    from app import rag
+    from app.tools import ToolContext, score_resume
+    if resume_text:
+        rag.set_resume_text(resume_text, "test")
+    return asyncio.run(score_resume(ToolContext("s"), reqs))["requirements"]
+
+
+PDF_RESUME = """Jane Doe
+Data Engineer | jane@example.com
+SUMMARY
+Data engineer with 5 years building pipelines.
+SKILLS
+Languages: Python, SQL,
+Go
+EXPERIENCE
+Acme Corp, OH | Jan 2020 – Current | Data Engineer
+Built batch pipelines in Python and Airflow on AWS, cutting runtime by 40% for the
+analytics team.
+Mentored two junior engineers.
+Beta Inc | 2017 - 2019 | Analyst
+Wrote SQL reports.
+"""
+
+
+def test_generic_words_do_not_hide_a_skill_you_have():
+    rows = _score([{"text": "Strong programming skills in Python", "importance": "must", "keywords": ["python"]}])
+    assert rows[0]["status"] == "covered"
+    # even without keywords, filler words like 'programming' don't sink it below partial
+    rows = _score([{"text": "Python programming", "importance": "must"}])
+    assert rows[0]["status"] in ("covered", "partial")
+
+
+def test_or_lists_need_only_one_and_categories_accept_members():
+    rows = _score([
+        {"text": "NLP libraries such as NLTK or SpaCy or Kubernetes", "importance": "must", "keywords": ["nltk|spacy|kubernetes"]},
+        {"text": "A major cloud provider", "importance": "must", "keywords": ["aws|gcp|azure"]},
+    ])
+    assert [r["status"] for r in rows] == ["covered", "covered"]
+
+
+def test_keywords_cannot_inflate_a_missing_skill():
+    rows = _score([
+        {"text": "Rust", "importance": "must", "keywords": ["rust|python"]},       # synonym not in the post: half credit
+        {"text": "Experience with Rust", "importance": "must", "keywords": ["python"]},  # unrelated: ignored
+    ])
+    assert rows[0]["status"] != "covered" and rows[1]["status"] == "missing"
+    assert rows[1]["ignored_keywords"] == ["python"]
+
+
+def test_years_come_from_job_dates_and_general_requirements_are_not_scored():
+    rows = _score([
+        {"text": "4+ years of software engineering", "importance": "must"},
+        {"text": "15+ years of software engineering", "importance": "must"},
+        {"text": "Excellent communication skills", "importance": "must"},
+    ], PDF_RESUME)
+    assert rows[0]["status"] == "covered" and "years" in rows[0]["evidence"]
+    assert rows[1]["status"] == "missing"
+    assert rows[2]["status"] == "general"
+
+
+def test_plain_text_pdf_resume_is_split_into_jobs_and_bullets():
+    from app.rag import chunk_resume, resume_years
+    chunks = chunk_resume(PDF_RESUME)
+    exp = [c for c in chunks if c.section == "Experience"]
+    assert [c.context.split(",")[0].split(" |")[0] for c in exp] == ["Acme Corp", "Acme Corp", "Beta Inc"]
+    assert exp[0].body.startswith("Built batch pipelines") and exp[0].body.endswith("analytics team.")
+    assert next(c for c in chunks if c.section == "Skills").body == "Languages: Python, SQL, Go"
+    assert next(c for c in chunks if c.id.startswith("header")).editable  # header exists...
+    from app.tailor import _section_ok
+    assert not _section_ok(next(c for c in chunks if c.id.startswith("header")))  # ...but can't be rewritten
+    years, _ = resume_years(PDF_RESUME)
+    assert 8 <= years <= 9.5  # 2017-2019 (~2) + Jan 2020-now (~7)
