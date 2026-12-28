@@ -253,3 +253,17 @@ def test_plain_text_pdf_resume_is_split_into_jobs_and_bullets():
     assert not _section_ok(next(c for c in chunks if c.id.startswith("header")))  # ...but can't be rewritten
     years, _ = resume_years(PDF_RESUME)
     assert 8 <= years <= 9.5  # 2017-2019 (~2) + Jan 2020-now (~7)
+
+
+def test_skills_in_different_bullets_count_and_keyword_match_is_reported():
+    from app.tools import ToolContext, score_resume
+    from app import rag
+    rag.set_resume_text(PDF_RESUME + "\nPROJECTS\nToolkit: CLI helpers\nWrote 85 tests for the CLI.\nUsed GitHub for code.\n", "t")
+    r = asyncio.run(score_resume(ToolContext("k"), [
+        {"text": "Automated testing and CI on AWS", "importance": "must", "keywords": ["test|testing", "aws"]},
+        {"text": "Git-based workflow", "importance": "nice", "keywords": ["git"]},
+        {"text": "Kotlin", "importance": "nice", "keywords": ["kotlin"]},
+    ]))
+    status = [g["status"] for g in r["requirements"]]
+    assert status == ["covered", "covered", "missing"]   # tests (project) + AWS (job) combine; GitHub implies git
+    assert r["keyword_match"] == 75 and r["missing_keywords"] == ["kotlin"]

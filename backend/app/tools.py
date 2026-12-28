@@ -298,8 +298,25 @@ def score_with_index(idx: rag.ResumeIndex, requirements: list[dict]) -> dict:
             continue
         hits = idx.search(req["text"], k=2, keywords=req.get("keywords"))
         best = hits[0] if hits else {"relevance": 0.0, "text": "", "chunk_id": None}
-        status = grade(best["relevance"])
-        evidence, chunk = (best["text"][:300], best["chunk_id"]) if status != "missing" else (None, None)
+        relevance = best["relevance"]
+        evidence, chunk = best["text"][:300], best["chunk_id"]
+        if req.get("keywords"):
+            # Skills can be shown in different bullets ("85 tests" in one project, "GitLab CI/CD" in a job):
+            # each keyword group may be satisfied by any chunk of the resume.
+            whole = rag.keyword_coverage(req["keywords"], [t for c in idx.chunks for t in c.tokens])
+            if whole > relevance:
+                support = []
+                for group in req["keywords"]:
+                    for c in idx.chunks:
+                        if rag.keyword_coverage([group], c.tokens) > 0 and c.id not in [x.id for x in support]:
+                            support.append(c)
+                            break
+                relevance = whole
+                evidence = " / ".join(c.text[:150] for c in support[:3])
+                chunk = support[0].id if support else chunk
+        status = grade(relevance)
+        if status == "missing":
+            evidence, chunk = None, None
         if req.get("min_years"):
             need = req["min_years"]
             y_status = "covered" if years_have >= need else "partial" if years_have >= max(need - 1.5, need * 0.7) else "missing"
@@ -313,14 +330,22 @@ def score_with_index(idx: rag.ResumeIndex, requirements: list[dict]) -> dict:
         possible += weight
         earned += weight * {"covered": 1.0, "partial": 0.5, "missing": 0.0}[status]
         row = {"requirement": req["text"], "importance": req["importance"], "status": status,
-               "relevance": best["relevance"], "evidence": evidence, "evidence_chunk": chunk}
+               "relevance": round(relevance, 3), "evidence": evidence, "evidence_chunk": chunk}
         if req.get("keywords"):
             row["keywords"] = req["keywords"]
         if req.get("ignored_keywords"):
             row["ignored_keywords"] = req["ignored_keywords"]
         graded.append(row)
+    all_tokens = [t for c in idx.chunks for t in c.tokens]
+    groups = [g for req in requirements for g in req.get("keywords", [])]
+    found = [g for g in groups if rag.keyword_coverage([g.replace("~0.5", "")], all_tokens) > 0]
+    missing_kw = [g.replace("~0.5", "").split("|")[0] for g in groups if g not in found]
     return {
         "score": round(100 * earned / possible) if possible else 0,
+        # Comparable to ATS tools (Jobscan, Simplify): % of the job's skill keywords present anywhere,
+        # unweighted, ignoring years and soft requirements. Usually higher than the fit score.
+        "keyword_match": round(100 * len(found) / len(groups)) if groups else None,
+        "missing_keywords": missing_kw,
         "retrieval": idx.mode,
         "years_of_experience": years_have,
         "summary": {s: sum(1 for g in graded if g["status"] == s) for s in ("covered", "partial", "missing", "general")},

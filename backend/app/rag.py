@@ -119,7 +119,7 @@ IMPLIES = {
     "qdrant": ["vector", "retrieval"], "embedding": ["vector"], "llm-as-judg": ["eval", "judg"], "ragas": ["eval"],
     "langfuse": ["observability", "tracing", "monitoring"], "phoenix": ["observability", "tracing"],
     "cloudwatch": ["monitoring", "aws"], "sagemaker": ["aws", "ml"], "emr": ["aws"], "eks": ["kubernetes", "aws"],
-    "gitlab": ["ci"], "github-action": ["ci", "ci-cd"], "ci-cd": ["ci"], "pyspark": ["spark", "python"],
+    "gitlab": ["ci", "git"], "github": ["git"], "bitbucket": ["git"], "github-action": ["ci", "ci-cd", "git"], "ci-cd": ["ci"], "pyspark": ["spark", "python"],
     "fastapi": ["python", "api"], "django": ["python"], "pandas": ["python"], "xgboost": ["ml"],
     "scikit-learn": ["ml"], "pytorch": ["ml", "deep"], "tensorflow": ["ml", "deep"], "claude": ["llm"],
     "openai": ["llm"], "llamaindex": ["llm", "rag"], "next.j": ["react"], "postgresql": ["sql"], "mysql": ["sql"],

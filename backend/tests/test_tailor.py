@@ -12,7 +12,9 @@ from app.llm import ScriptedLLM
 from app.tools import ToolContext, score_resume, tailor_resume
 from conftest import ROOT, job, text, tool_use
 
-REQS = json.loads((ROOT / "evals" / "cases.json").read_text())["scoring"][0]["requirements"]
+# Requirement text only (no keywords), so the scorer reads wording within each bullet and rewrites matter.
+REQS = [{"text": r["text"], "importance": r["importance"]}
+        for r in json.loads((ROOT / "evals" / "cases.json").read_text())["scoring"][0]["requirements"]]
 TRUTHFUL = {
     "summary-1": "Senior software engineer with 7 years of professional software engineering experience building "
                  "Python (FastAPI) and TypeScript services, data pipelines and LLM-powered products, including RAG "

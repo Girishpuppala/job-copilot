@@ -25,7 +25,7 @@ type TailorResult = {
   still_weak: { requirement: string; status: string }[];
   download: string;
 };
-type ScoreResult = { score: number; summary: Record<string, number>; missing_must_haves: string[]; requirements: Requirement[]; retrieval: string; years_of_experience?: number };
+type ScoreResult = { score: number; summary: Record<string, number>; missing_must_haves: string[]; requirements: Requirement[]; retrieval: string; years_of_experience?: number; keyword_match?: number | null; missing_keywords?: string[] };
 
 const EXAMPLES = [
   "Score my resume against this job post: (paste the post here)",
@@ -51,13 +51,21 @@ function ScoreCard({ r }: { r: ScoreResult }) {
     <div>
       <div className="score">
         <span className="big">{r.score}</span>
-        <span className="muted">/ 100 match</span>
+        <span className="muted">/ 100 fit</span>
+        {r.keyword_match != null && (
+          <span className="badge" title="Share of the job's skill keywords found anywhere in your resume, unweighted: comparable to ATS tools like Jobscan. Fit also weights must-haves, years and partial evidence.">
+            ATS keyword match {r.keyword_match}%
+          </span>
+        )}
         <span className={`badge ${tone}`}>{r.score >= 70 ? "Strong" : r.score >= 45 ? "Partial" : "Weak"}</span>
         <span className="muted" style={{ fontSize: 12 }}>
           {r.summary.covered} covered · {r.summary.partial} partial · {r.summary.missing} missing
           {r.summary.general ? ` · ${r.summary.general} not scored` : ""}{r.years_of_experience != null ? ` · ${r.years_of_experience} yrs experience` : ""} · {r.retrieval}
         </span>
       </div>
+      {r.missing_keywords && r.missing_keywords.length > 0 && (
+        <div className="meta" style={{ marginTop: 0 }}>Keywords not on your resume: {r.missing_keywords.join(", ")}</div>
+      )}
       <table className="reqs">
         <tbody>
           {r.requirements.map((q, i) => (
