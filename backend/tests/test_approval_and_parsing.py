@@ -203,7 +203,8 @@ def test_rescoring_the_same_posting_reuses_its_requirements(fresh_db):
     # Later, the same post again; the model extracts a different (easier) list this time.
     ctx2 = ToolContext("b")
     r2 = asyncio.run(read_job_post(ctx2, text=post + "\nApply today!"))
-    assert r2["seen_before"]["job_id"] == r1["job_id"] and r2["seen_before"]["score"] == s1["score"]
+    assert r2["job_id"] == r1["job_id"]                                      # same job, not a duplicate
+    assert r2["seen_before"]["score"] == s1["score"]
     s2 = asyncio.run(score_resume(ctx2, [{"text": "Python", "importance": "must", "keywords": ["python"]}]))
     assert s2["score"] == s1["score"] and "reused" in s2["consistency_note"]
     s3 = asyncio.run(score_resume(ctx2, [{"text": "Python", "importance": "must", "keywords": ["python"]}],

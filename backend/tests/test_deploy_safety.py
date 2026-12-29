@@ -69,7 +69,7 @@ async def _empty():
 
 def test_unknown_model_is_refused(client):
     r = client.post("/api/chat", json={"message": "hi", "model": "gpt-9"})
-    assert r.status_code == 400 and "Unknown model" in r.json()["detail"]
+    assert r.status_code == 400 and "Unknown or unavailable model" in r.json()["detail"]
 
 
 def test_chosen_model_is_used(client, monkeypatch):
@@ -77,3 +77,19 @@ def test_chosen_model_is_used(client, monkeypatch):
     monkeypatch.setattr(main.Agent, "run", lambda self, *a, **k: (seen.setdefault("model", self.llm.model), _empty())[1])
     assert client.post("/api/chat", json={"message": "hi", "model": "claude-haiku-5-5"}).status_code == 200
     assert seen["model"] == "claude-haiku-5-5"
+
+
+def test_demo_mode_blocks_uploads_and_restricts_models(client, monkeypatch):
+    monkeypatch.setattr(config, "DEMO_MODE", True)
+    monkeypatch.setattr(config, "ALLOWED_MODELS", ["claude-haiku-5-5"])
+    h = client.get("/api/health").json()
+    assert h["demo"] is True and h["models"] == ["claude-haiku-5-5"]
+    r = client.post("/api/resume", files={"file": ("r.md", b"# Me\\n" + b"x" * 300, "text/markdown")})
+    assert r.status_code == 403 and "sample resume" in r.json()["detail"]
+    r = client.post("/api/chat", json={"message": "hi", "model": "claude-opus-5-5"})
+    assert r.status_code == 400
+
+
+def test_sample_job_for_demo_visitors(client):
+    r = client.get("/api/sample-job")
+    assert r.status_code == 200 and "Senior AI Engineer" in r.json()["text"]

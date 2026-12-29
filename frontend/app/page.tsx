@@ -16,7 +16,7 @@ type Turn =
   | { role: "user"; text: string }
   | { role: "assistant"; parts: Part[]; totals?: Totals; error?: string; streaming: boolean; awaiting?: boolean };
 
-type Health = { model: string; models?: string[]; api_key_set: boolean; resume: string; resume_chunks: number; retrieval: string };
+type Health = { model: string; models?: string[]; demo?: boolean; api_key_set: boolean; resume: string; resume_chunks: number; retrieval: string };
 
 type Requirement = { requirement: string; importance: string; status: string; relevance: number; evidence: string | null };
 type TailorResult = {
@@ -297,7 +297,7 @@ export default function ChatPage() {
           <div style={{ flex: 1, minWidth: 260 }}>
             <h1 style={{ margin: 0 }}>Job Copilot</h1>
             <div className="muted" style={{ fontSize: 13 }}>
-              Paste a job post or URL. I&apos;ll score your resume with RAG, explain the gaps, draft outreach and track it.
+              Paste a job post or URL. I check the role (visa, level, years), score your resume, tailor it in your own layout, draft outreach and track it, and I ask before changing anything.
             </div>
             {health && (
               <div className="meta">
@@ -310,14 +310,30 @@ export default function ChatPage() {
             {healthError && <div className="guard" style={{ borderLeftColor: "var(--critical)" }}>{healthError}</div>}
             {uploadMsg && <div className="meta">{uploadMsg}</div>}
           </div>
-          <label className="btn" style={{ background: "var(--surface-2)", color: "var(--text-primary)", border: "1px solid var(--border)" }}>
-            Upload resume
-            <input type="file" accept=".pdf,.docx,.md,.txt" hidden onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
-          </label>
+          {!health?.demo && (
+            <label className="btn" style={{ background: "var(--surface-2)", color: "var(--text-primary)", border: "1px solid var(--border)" }}>
+              Upload resume
+              <input type="file" accept=".pdf,.docx,.md,.txt" hidden onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+            </label>
+          )}
         </div>
+        {health?.demo && (
+          <div className="guard" role="note" style={{ marginTop: 0 }}>
+            <strong>Live demo.</strong> It runs on a made-up sample resume with Claude Haiku, and anything you add is
+            visible to other visitors and cleared when the server restarts. To use your own resume, run your own copy:{" "}
+            <a href="https://github.com/Girishpuppala/job-copilot" target="_blank" rel="noreferrer">github.com/Girishpuppala/job-copilot</a>.
+            Paste any job post, or try the sample one below.
+          </div>
+        )}
 
         {turns.length === 0 && (
           <div className="chips">
+            <button className="primary-chip" disabled={busy} onClick={async () => {
+              try {
+                const { text } = await getJSON<{ text: string }>("/api/sample-job");
+                send(`Score my resume for this job, then tailor it to the highest truthful score:\n${text}`);
+              } catch (err) { setUploadMsg(err instanceof Error ? err.message : "Couldn't load the sample job"); }
+            }}>▶ Try it with a sample job post</button>
             {EXAMPLES.map((x) => <button key={x} onClick={() => setInput(x)}>{x}</button>)}
           </div>
         )}

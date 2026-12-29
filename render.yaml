@@ -1,25 +1,29 @@
 # Render Blueprint for the Job Copilot backend (Dashboard -> New -> Blueprint -> pick this repo).
 # Secrets marked sync: false are asked for once in the Render dashboard; never commit them.
+#
+# Default: a PUBLIC DEMO for a link on your resume: the sample resume only (uploads are refused), Claude Haiku,
+# 10 messages per visitor per hour and a $1/day spending cap on your API key.
+# For a PRIVATE copy with your own resume instead: set COPILOT_DEMO_MODE to "0", add COPILOT_ACCESS_TOKEN
+# (a long random passcode) and, to keep data between restarts, use a paid plan with the disk below.
 services:
   - type: web
     name: job-copilot-api
     runtime: docker
     rootDir: backend
     dockerfilePath: ./Dockerfile
-    plan: free            # free: sleeps after 15 min idle and forgets data on restart (fine for a demo).
-                          # For your own day-to-day use pick "starter" and uncomment the disk below.
+    plan: free            # sleeps after 15 min idle (first request then takes ~1 min); forgets data on restart
     healthCheckPath: /api/health
     envVars:
       - key: ANTHROPIC_API_KEY
         sync: false
-      - key: COPILOT_ACCESS_TOKEN       # passcode the website asks for; use a long random string
-        sync: false
       - key: COPILOT_FRONTEND_ORIGINS   # your Vercel URL, e.g. https://job-copilot-yourname.vercel.app
         sync: false
+      - key: COPILOT_DEMO_MODE
+        value: "1"
       - key: COPILOT_CHAT_RATE_LIMIT
-        value: "30"
+        value: "10"
       - key: COPILOT_DAILY_BUDGET_USD
-        value: "2"
+        value: "1"
       - key: COPILOT_DATA_DIR
         value: /var/data
     # disk:

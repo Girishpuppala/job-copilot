@@ -185,11 +185,27 @@ def same_posting(a: str, b: str) -> bool:
     return small >= 40 and len(wa & wb) / small >= 0.85
 
 
+def find_same_posting(text: str) -> int | None:
+    """Id of an already saved job that is this same posting (newest first)."""
+    for other in rows("SELECT id, text FROM jobs ORDER BY id DESC"):
+        if same_posting(text, other["text"]):
+            return other["id"]
+    return None
+
+
+def update_job_text(job_id: int, text: str, flags: list[str]) -> None:
+    with tx() as c:
+        c.execute("UPDATE jobs SET text = ?, injection_flags = ? WHERE id = ?", (text, json.dumps(flags), job_id))
+
+
 def previous_scoring(job_id: int) -> dict | None:
-    """The most recent earlier scoring of the same posting: {"job_id", "requirements", "score", "at"}."""
+    """How this posting was scored before: {"job_id", "requirements", "score", "at"}. Looks at the job itself,
+    then at other saved copies of the same posting (from before duplicates were merged)."""
     job = get_job(job_id)
     if not job:
         return None
+    if job.get("scoring"):
+        return {"job_id": job_id, **json.loads(job["scoring"])}
     for other in rows("SELECT id, text, scoring FROM jobs WHERE id != ? AND scoring IS NOT NULL ORDER BY id DESC",
                       (job_id,)):
         if same_posting(job["text"], other["text"]):

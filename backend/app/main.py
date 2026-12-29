@@ -80,21 +80,32 @@ class ApplicationIn(BaseModel):
     match_score: int | None = None
 
 
+def allowed_models() -> list[str]:
+    models = [m for m in pricing.PRICES if not config.ALLOWED_MODELS or m in config.ALLOWED_MODELS]
+    return models or [config.MODEL]
+
+
 @app.get("/api/health")
 def health(request: Request):
     if config.ACCESS_TOKEN and not _token_ok(request):   # don't describe a private deployment to strangers
         return {"ok": True, "auth_required": True, "authorized": False}
     idx = rag.get_index()
     return {"ok": True, "auth_required": bool(config.ACCESS_TOKEN), "authorized": True, "model": config.MODEL,
-            "models": list(pricing.PRICES), "api_key_set": bool(config.ANTHROPIC_API_KEY),
+            "models": allowed_models(), "demo": config.DEMO_MODE, "api_key_set": bool(config.ANTHROPIC_API_KEY),
             "resume": idx.source, "resume_chunks": len(idx.chunks), "retrieval": idx.mode}
+
+
+@app.get("/api/sample-job")
+def sample_job():
+    """A ready-made job post, so a demo visitor can try the full flow in one click."""
+    return {"text": (config.BACKEND_DIR / "data" / "jobs" / "acme_ai_engineer.txt").read_text(encoding="utf-8")}
 
 
 @app.post("/api/chat")
 async def chat(req: ChatRequest, request: Request):
     check_chat_limits(request)
-    if req.model and req.model not in pricing.PRICES:
-        raise HTTPException(400, f"Unknown model. Use one of: {', '.join(pricing.PRICES)}")
+    if req.model and req.model not in allowed_models():
+        raise HTTPException(400, f"Unknown or unavailable model. Use one of: {', '.join(allowed_models())}")
     conv = get_conversation(req.conversation_id)
     agent = Agent(llm=LLM_FACTORY() if LLM_FACTORY else AnthropicLLM(model=req.model) if req.model else None)
 
@@ -136,6 +147,8 @@ def drafts():
 
 @app.post("/api/resume")
 async def upload_resume(file: UploadFile = File(...)):
+    if config.DEMO_MODE:
+        raise HTTPException(403, "This live demo uses the sample resume. Run your own copy (see GitHub) to use yours.")
     suffix = Path(file.filename or "resume.txt").suffix.lower()
     if suffix not in (".pdf", ".docx", ".md", ".txt"):
         raise HTTPException(400, "Upload a .pdf, .docx, .md or .txt file")

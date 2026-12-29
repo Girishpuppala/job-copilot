@@ -1,63 +1,94 @@
 # Job Copilot
 
-An AI job-search copilot that **reads a job post, scores your resume against it with RAG, drafts outreach,
-and tracks your applications**, with guardrails against prompt injection, agent evals in CI, and a
-cost & latency dashboard.
+[![CI](https://github.com/Girishpuppala/job-copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/Girishpuppala/job-copilot/actions/workflows/ci.yml)
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 
-Built from scratch: a hand-written agent loop over the Claude Messages API (streaming, no SDK or agent
-framework), a FastAPI backend, and a Next.js UI.
+**An AI agent for job hunting that does the work, not just answers questions.** Paste a job post or link and it
+checks the role (visa sponsorship, level, years), scores your resume requirement by requirement, rewrites your
+resume **inside your own PDF or Word file** without inventing anything, drafts outreach and tracks the application.
+It asks before it changes anything.
+
+Built from scratch: a hand-written, streaming tool-calling loop over the Claude Messages API (no agent framework,
+no SDK), a FastAPI backend and a Next.js UI, with evals in CI.
+
+![Scoring a job post: job facts, requirement-by-requirement score, and approval cards](docs/screenshots/1-score-and-approval.png)
+
+## Highlights
+
+- **A real agent loop.** The model chooses among 8 tools step by step (read post → record facts → score → read
+  resume → tailor → draft → track), with a step limit and a per-turn tool budget. No framework hides the loop:
+  it's ~300 lines in `backend/app/agent.py`.
+- **Human in the loop.** Tracker changes and outreach drafts pause for **Approve / Reject**. A new message instead
+  of an answer counts as "no".
+- **Honest tailoring.** Code checks reject rewrites that add skills you don't have, move a skill to another job,
+  invent numbers or names, or touch contact and education lines, so the "after" score is the best your real
+  experience supports.
+- **Your layout, kept.** A PDF comes back as the same PDF with only the rewritten lines changed (same font, size,
+  position, justification, bullets and links); rewrites must fit the original lines or are sent back to shorten.
+- **Built for untrusted input.** Job posts come from strangers: hidden-text stripping, injection detection,
+  `<untrusted>` wrapping, SSRF-safe fetching, a prompt-leak canary, and no send tool at all.
+- **Measured, not vibes.** 118 tests and 4 eval suites run on every push. On 20 hand-labelled job posts the
+  parser read 96% of fields right on its first run (85% on 5 real posts it hadn't seen).
+- **Cost-aware.** Every model call logs tokens, cost and latency. Conversation caching, a model picker
+  (Haiku is ~1/20 of Sonnet) and saved requirements for consistent re-scores keep it cheap and stable.
+
+| Score, then tailor | Tracker | Cost & latency |
+|---|---|---|
+| ![Tailoring: before → after score, rewrites, and a rewrite rejected by the honesty check](docs/screenshots/3-tailor.png) | ![Applications tracker with level, visa, tailored resumes and drafts](docs/screenshots/4-applications.png) | ![Cost and latency dashboard](docs/screenshots/5-dashboard.png) |
+
+*Screenshots use the sample resume and the offline mock API (`backend/evals/mock_anthropic.py`), so no real data
+or API calls are involved.*
+
+## How it works
 
 ```
- Next.js UI (:3000)                       FastAPI backend (:8000)                     Claude API
- ┌───────────────────────┐   SSE stream   ┌────────────────────────────────────┐   SSE   ┌────────┐
- │ Copilot chat          │◄──────────────│ Agent loop  ── guardrails ── tools │◄───────►│ Sonnet │
- │ Applications tracker  │  REST          │   │                       │        │         └────────┘
- │ Cost & latency        │──────────────►│   ▼ metrics (SQLite)       ▼        │
- └───────────────────────┘                │ llm_calls · tool_calls   resume RAG │
-                                          │ guardrail_events  (embeddings+BM25) │
-                                          └────────────────────────────────────┘
+ Next.js UI (:3000)                       FastAPI backend (:8000)                        Claude API
+ ┌───────────────────────┐   SSE stream   ┌───────────────────────────────────────┐  SSE  ┌────────┐
+ │ Chat + approval cards │◄───────────────│ Agent loop ── guardrails ── 8 tools   │◄─────►│ Claude │
+ │ Applications tracker  │  REST          │   │  pauses for approval      │       │       └────────┘
+ │ Cost & latency        │───────────────►│   ▼ metrics (SQLite)          ▼       │
+ └───────────────────────┘                │ llm_calls · tool_calls     resume RAG │
+                                          │ guardrail_events     (BM25+embeddings)│
+                                          └───────────────────────────────────────┘
 ```
-
-## What it does
 
 | Tool the agent can call | What it does |
 |---|---|
-| `read_job_post` | Takes pasted text or a public URL. Strips hidden HTML and invisible characters, flags injection attempts, stores it, and returns it wrapped in `<untrusted_job_post>` tags. |
-| `search_resume` | RAG over your resume: one chunk per bullet, hybrid search (local `bge-small` embeddings + BM25, merged with reciprocal-rank fusion). |
-| `score_resume` | The model extracts requirements (must / nice); the tool retrieves evidence for each and grades it covered / partial / missing. The score is computed, not guessed, so it's testable. |
-| `get_resume_chunks` | Lists your resume's sections and bullets with ids, and which ones may be rewritten. |
-| `tailor_resume` | Rewrites existing bullets for one job, **re-scores with the same scorer** (before → after), keeps the best version across rounds, and saves a `.docx` (your uploaded Word file's formatting is kept). |
-| `save_outreach_draft` | Saves an email or LinkedIn draft (word limits enforced). **Nothing is ever sent.** |
-| `track_application` | Add / update / list applications (saved → applied → interviewing → offer / rejected). |
+| `read_job_post` | Saves a post pasted in the chat (`from_message`, so the model doesn't re-type it) or fetches a public URL. Strips hidden HTML and invisible characters, flags injection attempts, and recognises a posting it has seen before. |
+| `record_job_details` | Structured facts: title, company, level, work mode, salary, years, visa. A visa claim must quote the post word for word; a "we don't sponsor" in the post always wins. |
+| `score_resume` | The model lists the requirements and keywords; code retrieves evidence for each and grades it covered / partial / missing, checks years against your job dates, and computes the score, so it's testable. |
+| `search_resume` | Hybrid retrieval over your resume (one chunk per bullet): BM25 + local `bge-small` embeddings, merged with reciprocal-rank fusion. |
+| `get_resume_chunks` | Your resume's bullets with ids, which ones may be rewritten, and how much room each has in your PDF. |
+| `tailor_resume` | Rewrites bullets for one job, re-scores with the same scorer (before → after), keeps the best version across rounds, and writes it in your file's own format. |
+| `save_outreach_draft` | Saves an email or LinkedIn draft (needs approval; word limits enforced). **Nothing is ever sent.** |
+| `track_application` | Add / update / list applications (saved → applied → interviewing → offer / rejected); changes need approval. |
 
-## Run it locally (Windows)
+## Run it locally
 
-Needs: Python 3.11+, [uv](https://docs.astral.sh/uv/), Node.js 20+.
+Needs Python 3.11+, [uv](https://docs.astral.sh/uv/) and Node.js 20+.
 
-```powershell
-cd C:\Users\DELL\Projects\job-copilot
-copy backend\.env.example backend\.env      # then put your ANTHROPIC_API_KEY in backend\.env
-.\start.ps1                                   # installs everything the first time, opens two windows
+```bash
+git clone https://github.com/Girishpuppala/job-copilot.git
+cd job-copilot
+cp backend/.env.example backend/.env            # put your ANTHROPIC_API_KEY in backend/.env
+cp frontend/.env.example frontend/.env.local
+
+cd backend && uv sync && uv run uvicorn app.main:app --reload --port 8000     # terminal 1
+cd frontend && npm install && npm run dev                                     # terminal 2
 ```
 
-Open http://localhost:3000. Upload your resume (PDF, DOCX, MD or TXT) with **Upload resume**, or it uses
-the sample resume in `backend/data/sample_resume.md`.
+On Windows, `.\start.ps1` does all of that and opens both windows (it reads the backend port from
+`frontend\.env.local`, so change it there if 8000 is taken).
 
-Or start the two parts yourself:
+Open http://localhost:3000 and upload your resume (PDF, DOCX, MD or TXT), or try it with the sample resume.
 
-```powershell
-cd backend;  uv sync;  uv run uvicorn app.main:app --reload --port 8000
-cd frontend; npm install; npm run dev
-```
+**No API key?** Run the mock Claude API and point the backend at it; the whole UI works with scripted answers:
 
-**No API key yet?** Run the mock Claude API and point the backend at it. The whole UI works, with scripted answers:
-
-```powershell
+```bash
 cd backend
-uv run uvicorn evals.mock_anthropic:app --port 8787
-# in another window:
-$env:ANTHROPIC_API_URL="http://127.0.0.1:8787/v1/messages"; $env:ANTHROPIC_API_KEY="mock"
-uv run uvicorn app.main:app --port 8000
+uv run uvicorn evals.mock_anthropic:app --port 8787                          # terminal 1
+ANTHROPIC_API_URL=http://127.0.0.1:8787/v1/messages ANTHROPIC_API_KEY=mock \
+  uv run uvicorn app.main:app --port 8000                                     # terminal 2
 ```
 
 ## Resume tailoring
@@ -95,8 +126,7 @@ reflows. Text it can't locate (some two-column layouts) is refused rather than s
 Fonts: new text uses the resume's **own embedded font** when it contains every letter needed (PDFs from Chrome,
 Google Docs and most web builders keep a usable map). Otherwise it uses Liberation Serif / Sans, which have the
 same letter widths as Times New Roman / Arial (SIL Open Font License, in `app/fonts/`); for a resume in another
-font, such as Calibri, the rewritten lines can look slightly different, so upload the Word file for those. PDF editing uses PyMuPDF, which is AGPL-licensed: fine for personal use, but a
-public service built on this code must offer its source.
+font, such as Calibri, the rewritten lines can look slightly different, so upload the Word file for those.
 
 ## Guardrails
 
@@ -115,7 +145,7 @@ A job post is written by a stranger, so it's treated as **data, never instructio
 
 ```powershell
 cd backend
-uv run pytest -q                        # 110 unit, agent-loop, parser, PDF and guardrail tests (no API key)
+uv run pytest -q                        # 118 unit, agent-loop, parser, PDF and guardrail tests (no API key)
 uv run python -m evals.run_evals        # offline suites: retrieval, scoring, 20 job posts, injection
 uv run python -m evals.run_evals --live # + real agent on 6 cases (uses your API key, ~$0.30)
 ```
@@ -156,33 +186,43 @@ posts the fixes were made against, so treat the first-run numbers as the honest 
 
 ## Deploy (live link)
 
-Backend on **Render** (Docker), frontend on **Vercel**. Both have free tiers.
+Backend on **Render** (Docker), frontend on **Vercel**. Both have free tiers. A public backend spends your
+Anthropic key, so pick a mode:
 
-**Safety first.** A public backend spends your Anthropic key and holds your applications, so a deployed copy has
-three guards (all off locally):
+| | Public demo (default in `render.yaml`) | Private copy |
+|---|---|---|
+| For | a link on your resume | your own job search |
+| Resume | the sample resume; uploads refused | yours |
+| Model | Claude Haiku only | any |
+| Access | open, 10 messages per visitor per hour, $1/day cap | passcode required |
+| Set | `COPILOT_DEMO_MODE=1` | `COPILOT_DEMO_MODE=0` + `COPILOT_ACCESS_TOKEN` |
+
+The demo shows a banner explaining all this and a **Try it with a sample job post** button that runs the
+whole flow in one click. Everything a visitor adds is shared with other visitors and cleared on restart.
 
 | Env var | What it does |
 |---|---|
-| `COPILOT_ACCESS_TOKEN` | Passcode for every `/api` route except health. The site asks for it once and keeps it in that browser. |
-| `COPILOT_CHAT_RATE_LIMIT` | Chat messages per IP per hour (e.g. `30`). |
-| `COPILOT_DAILY_BUDGET_USD` | Chat stops once the last 24 h of model spend reaches this (e.g. `2`). |
-
-Plus `COPILOT_FRONTEND_ORIGINS` (your Vercel URL, for CORS) and `COPILOT_MAX_UPLOAD_MB` (default 5).
+| `COPILOT_DEMO_MODE` | `1`: sample resume only, no uploads, Haiku by default, demo banner |
+| `COPILOT_ALLOWED_MODELS` | comma-separated models visitors may pick (demo default: `claude-haiku-5-5`) |
+| `COPILOT_ACCESS_TOKEN` | passcode for every `/api` route except health; the site asks for it once |
+| `COPILOT_CHAT_RATE_LIMIT` | chat messages per IP per hour |
+| `COPILOT_DAILY_BUDGET_USD` | chat stops once the last 24 h of model spend reaches this |
+| `COPILOT_FRONTEND_ORIGINS` | your Vercel URL(s), for CORS |
 
 **1. Backend on Render**
 1. render.com → sign in with GitHub → **New → Blueprint** → pick `job-copilot`. It reads `render.yaml`.
-2. Fill in `ANTHROPIC_API_KEY`, `COPILOT_ACCESS_TOKEN` (a long random string) and, for now,
-   `COPILOT_FRONTEND_ORIGINS=http://localhost:3000`. Deploy.
-3. Open `https://<your-service>.onrender.com/api/health`. You should see `{"ok":true,"auth_required":true,...}`.
+2. Fill in `ANTHROPIC_API_KEY` and, for now, `COPILOT_FRONTEND_ORIGINS=http://localhost:3000`. Deploy.
+3. Open `https://<your-service>.onrender.com/api/health`. You should see `{"ok":true,..."demo":true}`.
 
 **2. Frontend on Vercel**
 1. vercel.com → sign in with GitHub → **Add New → Project** → import `job-copilot`, **Root Directory: `frontend`**.
-2. Environment variable `NEXT_PUBLIC_API_URL=https://<your-service>.onrender.com`. Deploy.
+2. Environment variable `NEXT_PUBLIC_API_URL=https://<your-service>.onrender.com`, then deploy. (It's read at
+   build time, so redeploy if you change it.)
 3. Back in Render, set `COPILOT_FRONTEND_ORIGINS` to your Vercel URL (comma-separate several) and save.
 
 **Free plan caveats.** Render's free web service sleeps after 15 minutes idle (the first request then takes about a
-minute) and loses its files on every restart, so the database and uploaded resume reset to the sample. That is fine
-for a demo link. For daily use, switch the service to a paid plan and uncomment the `disk` block in `render.yaml`.
+minute) and loses its files on every restart. That suits a demo. For a private copy you use daily, switch to a paid
+plan and uncomment the `disk` block in `render.yaml`, or simply run it on your own computer.
 
 ## Keeping costs down
 
@@ -238,3 +278,18 @@ frontend/
   components/AccessGate.tsx passcode screen for a deployed copy
 render.yaml                 Render Blueprint for the backend
 ```
+
+## Limitations
+
+- **One user per server.** It's built as a personal tool: one resume, one tracker, chat history kept in memory.
+- **Requirements come from the model.** Scores are computed by code, but the requirement list is extracted by the
+  model, so two different reads of a post can score differently. A posting's list is saved and reused on re-scores.
+- **PDF fonts.** Rewritten lines reuse the PDF's own font when it has the letters needed; otherwise they use a
+  Times New Roman / Arial look-alike. Two-column PDFs may not be editable in place (edits are refused, not lost).
+- **Free hosting forgets.** On Render's free plan the database resets on restart (see Deploy).
+
+## License
+
+[GNU AGPL v3](LICENSE). PDF editing uses [PyMuPDF](https://pymupdf.readthedocs.io/), which is AGPL-licensed, so
+anyone who runs a modified version of this as a public service must share its source. The bundled Liberation fonts
+are under the SIL Open Font License (`backend/app/fonts/LICENSE-Liberation.txt`).
