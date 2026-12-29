@@ -9,6 +9,7 @@ It plays a fixed, sensible script: read the job post -> score -> track + draft -
 
 import asyncio
 import json
+import os
 import re
 
 from fastapi import FastAPI, Request
@@ -27,6 +28,11 @@ REQS = [
 ]
 
 
+# Slower settings make screen recordings readable: MOCK_WORD_DELAY=0.04 MOCK_TTFT=0.6
+WORD_DELAY = float(os.environ.get("MOCK_WORD_DELAY", "0.01"))
+TTFT = float(os.environ.get("MOCK_TTFT", "0.15"))
+
+
 def _plan(messages: list) -> tuple[list, str]:
     """Decide the next assistant turn from how far the conversation has got."""
     last_user = messages[-1]
@@ -39,6 +45,19 @@ def _plan(messages: list) -> tuple[list, str]:
     text = next(t for m in reversed(messages) if m["role"] == "user" and (t := user_text(m)) is not None)
     done_tools = [b["name"] for m in messages if m["role"] == "assistant" for b in m["content"] if b.get("type") == "tool_use"]
 
+    if not results and "tracker" in text.lower() and "score_resume" in done_tools:
+        found = re.findall(r'score_after\\?"?: (\d+)|\\?"score\\?": (\d+)', json.dumps(messages))
+        score = next((a or b for a, b in reversed(found)), None)
+        return [{"type": "text", "text": "I'll add it to your tracker and draft a short note. Both need your OK."},
+                {"type": "tool_use", "id": "toolu_track2", "name": "track_application",
+                 "input": {"action": "add", "company": "Acme Robotics", "role": "Senior AI Engineer",
+                           "match_score": int(score) if score else None,
+                           "notes": "Remote, US. Tailored 88 → 92. Gap: Rust (nice to have)."}},
+                {"type": "tool_use", "id": "toolu_draft2", "name": "save_outreach_draft",
+                 "input": {"channel": "linkedin", "recipient": "Hiring manager",
+                           "body": "Hi! I saw the Senior AI Engineer role. I built a RAG assistant on the Claude API "
+                                   "and an LLM eval harness that runs in CI, and I've run Python services on "
+                                   "Kubernetes with Terraform. Would you be open to a quick chat?"}}], "tool_use"
     if not results:
         if len(text) < 200:
             return [{"type": "text", "text": "Paste a job post (or its URL) and I'll score your resume against it."}], "end_turn"
@@ -112,7 +131,7 @@ async def messages(req: Request):
                                                  "model": body["model"], "content": [], "stop_reason": None,
                                                  "usage": {"input_tokens": in_tokens, "output_tokens": 1,
                                                            "cache_read_input_tokens": 0}}})
-        await asyncio.sleep(0.15)  # pretend time-to-first-token
+        await asyncio.sleep(TTFT)  # pretend time-to-first-token
         out = 0
         for i, block in enumerate(content):
             if block["type"] == "text":
@@ -120,7 +139,7 @@ async def messages(req: Request):
                 for word in re.findall(r"\S+\s*", block["text"]):
                     out += 1
                     yield _sse("content_block_delta", {"index": i, "delta": {"type": "text_delta", "text": word}})
-                    await asyncio.sleep(0.01)
+                    await asyncio.sleep(WORD_DELAY)
             else:
                 yield _sse("content_block_start", {"index": i, "content_block": {**block, "input": {}}})
                 raw = json.dumps(block["input"])
