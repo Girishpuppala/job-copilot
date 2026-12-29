@@ -2,6 +2,11 @@
 
 [![CI](https://github.com/Girishpuppala/job-copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/Girishpuppala/job-copilot/actions/workflows/ci.yml)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
+[![Live demo](https://img.shields.io/badge/Live_demo-job--copilot-2ea44f)](https://job-copilot-ten-kappa.vercel.app)
+
+**▶ Try it: [job-copilot-ten-kappa.vercel.app](https://job-copilot-ten-kappa.vercel.app)**, then click
+**Try it with a sample job post**. The demo uses a made-up sample resume and Claude Haiku; the first visit can take
+about a minute while the free server wakes up.
 
 **An AI agent for job hunting that does the work, not just answers questions.** Paste a job post or link and it
 checks the role (visa sponsorship, level, years), scores your resume requirement by requirement, rewrites your
@@ -29,7 +34,8 @@ no SDK), a FastAPI backend and a Next.js UI, with evals in CI.
   `<untrusted>` wrapping, SSRF-safe fetching, a prompt-leak canary, and no send tool at all.
 - **Measured, not vibes.** 118 tests and 4 eval suites run on every push. On 20 hand-labelled job posts the
   parser read 96% of fields right on its first run (85% on 5 real posts it hadn't seen).
-- **Cost-aware.** Every model call logs tokens, cost and latency. Conversation caching, a model picker
+- **Cost-aware.** On the live demo, a full run (read the post, score, two tailoring rounds) took 6 model calls and
+  cost **$0.004** on Haiku. Every model call logs tokens, cost and latency. Conversation caching, a model picker
   (Haiku is ~1/20 of Sonnet) and saved requirements for consistent re-scores keep it cheap and stable.
 
 | Score, then tailor | Tracker | Cost & latency |
@@ -185,6 +191,9 @@ posts the fixes were made against, so treat the first-run numbers as the honest 
   Secrets and variables → Actions → New repository secret). Results go to the run summary and `eval-report` artifact.
 
 ## Deploy (live link)
+
+The live demo runs this way: frontend at [job-copilot-ten-kappa.vercel.app](https://job-copilot-ten-kappa.vercel.app),
+backend on Render in demo mode. To deploy your own copy:
 
 Backend on **Render** (Docker), frontend on **Vercel**. Both have free tiers. A public backend spends your
 Anthropic key, so pick a mode:
