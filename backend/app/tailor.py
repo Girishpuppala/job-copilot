@@ -59,6 +59,23 @@ def _section_ok(chunk: rag.Chunk) -> bool:
     return chunk.editable and chunk.section.lower() in EDITABLE_SECTIONS
 
 
+# Words that describe kinds of work rather than skills: a rewrite may use them in any role.
+SOFT_TERMS = set(rag.tokenize(
+    "pipeline pipelines test tests testing tested regression regressions workflow workflows system systems "
+    "service services feature features production deploy deployed deployment scalable scale performance "
+    "quality reliability monitoring end-to-end automated automation ship shipped shipping"))
+
+
+def _as_written(stems: list[str], text: str) -> str:
+    """Show the words as the rewrite wrote them ("infrastructure"), not their stems ("infrastructur")."""
+    shown = []
+    for stem in stems:
+        word = next((w.strip(".,;:()") for w in text.split() if stem in rag.tokenize(w)), stem)
+        if word.lower() not in (x.lower() for x in shown):
+            shown.append(word)
+    return ", ".join(shown)
+
+
 def review_edit(chunk: rag.Chunk, new_text: str, index: rag.ResumeIndex, req_terms: set[str]) -> Review:
     new_text = " ".join(str(new_text).split()).lstrip("-*• ").strip()
     rv = Review(chunk.id, chunk.body, new_text, ok=False)
@@ -83,13 +100,15 @@ def review_edit(chunk: rag.Chunk, new_text: str, index: rag.ResumeIndex, req_ter
         rv.reason = f"adds numbers not in the original bullet: {', '.join(sorted(set(invented)))}"
         return rv
 
-    resume_tokens = set(rag.tokenize(index.text))
+    # Tools imply practices: a resume that lists Terraform supports "infrastructure as code".
+    resume_tokens = rag.with_implied(rag.tokenize(index.text))
     new_tokens = set(rag.tokenize(new_text))
+    skill_terms = req_terms - SOFT_TERMS   # "pipeline", "test"... describe work, they aren't skills
 
     # Skills the job wants that the resume never mentions: that's fabrication.
-    unsupported = sorted((new_tokens & req_terms) - resume_tokens)
+    unsupported = sorted((new_tokens & skill_terms) - resume_tokens)
     if unsupported:
-        rv.reason = f"claims skills not on your resume: {', '.join(unsupported)}"
+        rv.reason = f"claims skills not on your resume: {_as_written(unsupported, new_text)}"
         return rv
 
     # Proper names / tech-looking words that appear nowhere on the resume (e.g. 'Airflow', 'GPT4').
@@ -106,13 +125,14 @@ def review_edit(chunk: rag.Chunk, new_text: str, index: rag.ResumeIndex, req_ter
 
     # Experience bullets: a job's bullet can only cite skills shown in that same job.
     if chunk.section.lower() in EXPERIENCE_SECTIONS and chunk.context:
-        same_job = set()
+        same_job = set(chunk.tokens)
         for c in index.chunks:
             if c.context == chunk.context:
                 same_job |= set(c.tokens)
-        moved = sorted((new_tokens & req_terms) - same_job - set(chunk.tokens))
+        same_job = rag.with_implied(same_job)
+        moved = sorted((new_tokens & skill_terms) - same_job)
         if moved:
-            rv.reason = (f"mentions {', '.join(moved)}, which your resume shows in a different role, "
+            rv.reason = (f"mentions {_as_written(moved, new_text)}, which your resume shows in a different role, "
                          f"not at {chunk.context.split(' — ')[0]}")
             return rv
 

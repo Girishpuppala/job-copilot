@@ -123,6 +123,10 @@ IMPLIES = {
     "fastapi": ["python", "api"], "django": ["python"], "pandas": ["python"], "xgboost": ["ml"],
     "scikit-learn": ["ml"], "pytorch": ["ml", "deep"], "tensorflow": ["ml", "deep"], "claude": ["llm"],
     "openai": ["llm"], "llamaindex": ["llm", "rag"], "next.j": ["react"], "postgresql": ["sql"], "mysql": ["sql"],
+    # Tools that are, by definition, an instance of a broader practice a job post may name instead.
+    "terraform": ["infrastructure", "iac"], "cloudformation": ["infrastructure", "iac", "aws"],
+    "pulumi": ["infrastructure", "iac"], "kubernetes": ["container", "orchestration"], "docker": ["container"],
+    "pytest": ["test"], "jest": ["test"],
 }
 
 
@@ -235,6 +239,15 @@ def chunk_resume(text: str) -> list[Chunk]:
 
 # Implication keys are written plainly above; store them in the tokenizer's stemmed form.
 IMPLIES = {tokenize(k)[0]: v for k, v in IMPLIES.items() if tokenize(k)}
+
+
+def with_implied(tokens) -> set[str]:
+    """Tokens plus what they imply (terraform -> infrastructure/iac, github-action -> ci...)."""
+    out = set(tokens)
+    for t in list(out):
+        for v in IMPLIES.get(t, []):
+            out.update(tokenize(v))
+    return out
 
 
 class BM25:

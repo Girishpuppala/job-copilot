@@ -67,7 +67,7 @@ def test_original_resume_is_never_changed():
 ])
 def test_fabrication_is_rejected(chunk_id, new_text, why):
     r, _ = tailor({chunk_id: new_text})
-    assert why in reason(r, chunk_id)
+    assert why.lower() in reason(r, chunk_id).lower()
     assert r["score_after"] == r["score_before"]
 
 
@@ -154,3 +154,38 @@ def test_agent_tailoring_flow_and_download_api():
 
 async def _collect(agent, conv, msg):
     return [ev async for ev in agent.run(conv, msg)]
+
+
+# The live demo wrongly rejected these honest rewrites (found 2026-12-28). Requirements as the model extracted them.
+LIVE_REQS = [
+    {"text": "Experience with Kubernetes and infrastructure as code (Terraform)", "importance": "must"},
+    {"text": "Build evaluation pipelines and regression tests for LLM features", "importance": "must"},
+    {"text": "Experience with Rust", "importance": "nice"},
+]
+
+
+def live_tailor(edits):
+    ctx = ToolContext("live")
+    asyncio.run(score_resume(ctx, LIVE_REQS))
+    return asyncio.run(tailor_resume(ctx, edits))
+
+
+def test_terraform_supports_infrastructure_as_code():
+    r = live_tailor({
+        "experience-3": "Led migration of 12 backend services from EC2 to Kubernetes (EKS) using Terraform "
+                        "infrastructure as code; reduced infra cost by 22%.",
+        "skills-4": "Cloud & DevOps: AWS, Kubernetes, Terraform (infrastructure as code), Docker, GitHub Actions CI/CD",
+    })
+    assert {a["chunk_id"] for a in r["accepted"]} == {"experience-3", "skills-4"}, r["rejected"]
+
+
+def test_work_words_like_pipelines_and_tests_are_not_skills_tied_to_one_job():
+    r = live_tailor({"experience-2": "Built evaluation pipelines and regression tests for LLM features (golden "
+                                     "datasets, regression evals in CI) that caught prompt regressions before release."})
+    assert [a["chunk_id"] for a in r["accepted"]] == ["experience-2"], r["rejected"]
+
+
+def test_rejections_show_the_word_as_written_and_still_catch_inventions():
+    r = live_tailor({"skills-4": "Cloud & DevOps: AWS, Kubernetes, Docker, Terraform, GitHub Actions, Rust infrastructure"})
+    why = reason(r, "skills-4")
+    assert "Rust" in why and "infrastructur," not in why and not why.endswith("infrastructur")

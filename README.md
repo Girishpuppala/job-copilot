@@ -32,7 +32,7 @@ no SDK), a FastAPI backend and a Next.js UI, with evals in CI.
   position, justification, bullets and links); rewrites must fit the original lines or are sent back to shorten.
 - **Built for untrusted input.** Job posts come from strangers: hidden-text stripping, injection detection,
   `<untrusted>` wrapping, SSRF-safe fetching, a prompt-leak canary, and no send tool at all.
-- **Measured, not vibes.** 118 tests and 4 eval suites run on every push. On 20 hand-labelled job posts the
+- **Measured, not vibes.** 121 tests and 4 eval suites run on every push. On 20 hand-labelled job posts the
   parser read 96% of fields right on its first run (85% on 5 real posts it hadn't seen).
 - **Cost-aware.** On the live demo, a full run (read the post, score, two tailoring rounds) took 6 model calls and
   cost **$0.004** on Haiku. Every model call logs tokens, cost and latency. Conversation caching, a model picker
@@ -151,7 +151,7 @@ A job post is written by a stranger, so it's treated as **data, never instructio
 
 ```powershell
 cd backend
-uv run pytest -q                        # 118 unit, agent-loop, parser, PDF and guardrail tests (no API key)
+uv run pytest -q                        # 121 unit, agent-loop, parser, PDF and guardrail tests (no API key)
 uv run python -m evals.run_evals        # offline suites: retrieval, scoring, 20 job posts, injection
 uv run python -m evals.run_evals --live # + real agent on 6 cases (uses your API key, ~$0.30)
 ```
