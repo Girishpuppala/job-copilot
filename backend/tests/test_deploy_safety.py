@@ -1,0 +1,67 @@
+"""Deployment guards: passcode, chat rate limit, daily spend cap."""
+
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import config, db, main
+
+
+@pytest.fixture
+def client(fresh_db, monkeypatch):
+    monkeypatch.setattr(main, "_recent_chats", main.defaultdict(main.deque))
+    return TestClient(main.app)
+
+
+def test_no_passcode_needed_by_default(client):
+    assert client.get("/api/applications").status_code == 200
+    assert client.get("/api/health").json()["auth_required"] is False
+
+
+def test_passcode_guards_every_route_but_health(client, monkeypatch):
+    monkeypatch.setattr(config, "ACCESS_TOKEN", "s3cret-pass")
+    h = client.get("/api/health").json()
+    assert h == {"ok": True, "auth_required": True, "authorized": False}   # says nothing about the setup
+    for path in ("/api/applications", "/api/drafts", "/api/metrics", "/api/resume-versions"):
+        assert client.get(path).status_code == 401
+    assert client.post("/api/chat", json={"message": "hi"}).status_code == 401
+    assert client.get("/api/applications", headers={"Authorization": "Bearer wrong"}).status_code == 401
+    ok = {"Authorization": "Bearer s3cret-pass"}
+    assert client.get("/api/applications", headers=ok).status_code == 200
+    assert client.get("/api/health", headers=ok).json()["authorized"] is True
+
+
+def test_cors_preflight_is_not_blocked_by_passcode(client, monkeypatch):
+    monkeypatch.setattr(config, "ACCESS_TOKEN", "s3cret-pass")
+    r = client.options("/api/chat", headers={"Origin": "http://localhost:3000", "Access-Control-Request-Method": "POST",
+                                             "Access-Control-Request-Headers": "authorization,content-type"})
+    assert r.status_code == 200
+
+
+def test_chat_rate_limit_per_ip(client, monkeypatch):
+    monkeypatch.setattr(config, "CHAT_RATE_LIMIT", 2)
+    req = lambda ip: client.post("/api/chat", json={"message": "hi"}, headers={"X-Forwarded-For": ip})  # noqa: E731
+    # Limits are checked before the model is called, so these never reach the API.
+    monkeypatch.setattr(main.Agent, "run", lambda self, *a, **k: _empty())
+    assert req("1.1.1.1").status_code == 200
+    assert req("1.1.1.1").status_code == 200
+    r = req("1.1.1.1")
+    assert r.status_code == 429 and "Rate limit" in r.json()["detail"]
+    assert req("2.2.2.2").status_code == 200   # other visitors are unaffected
+
+
+def test_daily_budget_cap(client, monkeypatch):
+    monkeypatch.setattr(config, "DAILY_BUDGET_USD", 1.0)
+    monkeypatch.setattr(main.Agent, "run", lambda self, *a, **k: _empty())
+    assert client.post("/api/chat", json={"message": "hi"}).status_code == 200
+    db.log_llm_call(ts=time.time(), conversation_id="x", step=1, model="m", input_tokens=1, output_tokens=1,
+                    cache_read_tokens=0, cache_write_tokens=0, cost_usd=1.2, known_price=1, latency_ms=1,
+                    ttft_ms=1, stop_reason="end_turn", error=None)
+    r = client.post("/api/chat", json={"message": "hi"})
+    assert r.status_code == 429 and "spending cap" in r.json()["detail"]
+
+
+async def _empty():
+    if False:
+        yield {}

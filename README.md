@@ -135,6 +135,36 @@ posts the fixes were made against, so treat the first-run numbers as the honest 
 - **live-evals:** the real agent evals, only if the repo has an `ANTHROPIC_API_KEY` secret (GitHub → Settings →
   Secrets and variables → Actions → New repository secret). Results go to the run summary and `eval-report` artifact.
 
+## Deploy (live link)
+
+Backend on **Render** (Docker), frontend on **Vercel**. Both have free tiers.
+
+**Safety first.** A public backend spends your Anthropic key and holds your applications, so a deployed copy has
+three guards (all off locally):
+
+| Env var | What it does |
+|---|---|
+| `COPILOT_ACCESS_TOKEN` | Passcode for every `/api` route except health. The site asks for it once and keeps it in that browser. |
+| `COPILOT_CHAT_RATE_LIMIT` | Chat messages per IP per hour (e.g. `30`). |
+| `COPILOT_DAILY_BUDGET_USD` | Chat stops once the last 24 h of model spend reaches this (e.g. `2`). |
+
+Plus `COPILOT_FRONTEND_ORIGINS` (your Vercel URL, for CORS) and `COPILOT_MAX_UPLOAD_MB` (default 5).
+
+**1. Backend on Render**
+1. render.com → sign in with GitHub → **New → Blueprint** → pick `job-copilot`. It reads `render.yaml`.
+2. Fill in `ANTHROPIC_API_KEY`, `COPILOT_ACCESS_TOKEN` (a long random string) and, for now,
+   `COPILOT_FRONTEND_ORIGINS=http://localhost:3000`. Deploy.
+3. Open `https://<your-service>.onrender.com/api/health`. You should see `{"ok":true,"auth_required":true,...}`.
+
+**2. Frontend on Vercel**
+1. vercel.com → sign in with GitHub → **Add New → Project** → import `job-copilot`, **Root Directory: `frontend`**.
+2. Environment variable `NEXT_PUBLIC_API_URL=https://<your-service>.onrender.com`. Deploy.
+3. Back in Render, set `COPILOT_FRONTEND_ORIGINS` to your Vercel URL (comma-separate several) and save.
+
+**Free plan caveats.** Render's free web service sleeps after 15 minutes idle (the first request then takes about a
+minute) and loses its files on every restart, so the database and uploaded resume reset to the sample. That is fine
+for a demo link. For daily use, switch the service to a paid plan and uncomment the `disk` block in `render.yaml`.
+
 ## Cost & latency dashboard
 
 Every model call logs input, output and cache tokens, cost, total latency and time to first token. Every tool
@@ -149,16 +179,21 @@ Prices are in `backend/app/pricing.py`. Check them against the
 backend/
   app/agent.py        streaming agent loop + system prompt
   app/llm.py          Messages API streaming client (httpx) + scripted fake model
-  app/tools.py        the five tools
+  app/tools.py        the agent's tools
+  app/jobparse.py     visa, citizenship, clearance, seniority, years, work mode, salary from a job post
+  app/tailor.py       resume rewrites with honesty checks, .docx output
   app/rag.py          chunking, BM25, local embeddings, hybrid search
   app/guardrails.py   sanitize, detect, wrap, SSRF, tool policy, canary
   app/main.py         FastAPI: /api/chat (SSE), applications, drafts, resume upload, metrics
   app/db.py           SQLite
-  evals/              cases.json, run_evals.py, mock_anthropic.py
+  evals/              cases.json, jds/ (20 labelled job posts), run_evals.py, mock_anthropic.py
   tests/              pytest suites
+  Dockerfile          image for Render (or any Docker host)
 frontend/
   app/page.tsx              streaming chat
   app/applications/         tracker + drafts
   app/dashboard/            cost & latency
   components/Charts.tsx     dependency-free SVG charts
+  components/AccessGate.tsx passcode screen for a deployed copy
+render.yaml                 Render Blueprint for the backend
 ```

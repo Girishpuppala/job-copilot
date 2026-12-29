@@ -1,14 +1,16 @@
 """FastAPI app: streaming chat (Server-Sent Events), tracker, drafts, resume upload, metrics."""
 
+import hmac
 import json
 import logging
 import tempfile
 import time
+from collections import defaultdict, deque
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel
 
 from . import config, db, rag
@@ -18,7 +20,47 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(messag
 
 app = FastAPI(title="Job Copilot API")
 LLM_FACTORY = None  # tests set this to a function returning a fake model
+
+
+def _token_ok(request: Request) -> bool:
+    sent = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+    return hmac.compare_digest(sent.encode(), config.ACCESS_TOKEN.encode())
+
+
+@app.middleware("http")
+async def require_access_token(request: Request, call_next):
+    """When COPILOT_ACCESS_TOKEN is set (any public deployment), every /api route but health needs it.
+    Without this, anyone with the link could spend your API key and read your applications."""
+    path = request.url.path
+    if (config.ACCESS_TOKEN and path.startswith("/api/") and path != "/api/health"
+            and request.method != "OPTIONS"):
+        if not _token_ok(request):
+            return JSONResponse({"detail": "Passcode required."}, status_code=401)
+    return await call_next(request)
+
+
+# CORS goes on last so it wraps everything, including the 401s above (the browser can read them).
 app.add_middleware(CORSMiddleware, allow_origins=config.FRONTEND_ORIGINS, allow_methods=["*"], allow_headers=["*"])
+
+_recent_chats: dict[str, deque] = defaultdict(deque)
+
+
+def _client_ip(request: Request) -> str:
+    fwd = request.headers.get("x-forwarded-for", "")   # set by Render / Fly / most proxies
+    return fwd.split(",")[0].strip() or (request.client.host if request.client else "unknown")
+
+
+def check_chat_limits(request: Request) -> None:
+    now = time.time()
+    if config.CHAT_RATE_LIMIT:
+        q = _recent_chats[_client_ip(request)]
+        while q and q[0] < now - 3600:
+            q.popleft()
+        if len(q) >= config.CHAT_RATE_LIMIT:
+            raise HTTPException(429, f"Rate limit: {config.CHAT_RATE_LIMIT} messages per hour. Try again later.")
+        q.append(now)
+    if config.DAILY_BUDGET_USD and db.spend_since(now - 86400) >= config.DAILY_BUDGET_USD:
+        raise HTTPException(429, f"Daily spending cap of ${config.DAILY_BUDGET_USD:.2f} reached. Try again tomorrow.")
 
 
 class ChatRequest(BaseModel):
@@ -37,14 +79,17 @@ class ApplicationIn(BaseModel):
 
 
 @app.get("/api/health")
-def health():
+def health(request: Request):
+    if config.ACCESS_TOKEN and not _token_ok(request):   # don't describe a private deployment to strangers
+        return {"ok": True, "auth_required": True, "authorized": False}
     idx = rag.get_index()
-    return {"ok": True, "model": config.MODEL, "api_key_set": bool(config.ANTHROPIC_API_KEY),
+    return {"ok": True, "auth_required": bool(config.ACCESS_TOKEN), "authorized": True, "model": config.MODEL, "api_key_set": bool(config.ANTHROPIC_API_KEY),
             "resume": idx.source, "resume_chunks": len(idx.chunks), "retrieval": idx.mode}
 
 
 @app.post("/api/chat")
-async def chat(req: ChatRequest):
+async def chat(req: ChatRequest, request: Request):
+    check_chat_limits(request)
     conv = get_conversation(req.conversation_id)
     agent = Agent(llm=LLM_FACTORY() if LLM_FACTORY else None)
 
@@ -90,8 +135,8 @@ async def upload_resume(file: UploadFile = File(...)):
     if suffix not in (".pdf", ".docx", ".md", ".txt"):
         raise HTTPException(400, "Upload a .pdf, .docx, .md or .txt file")
     data = await file.read()
-    if len(data) > 5_000_000:
-        raise HTTPException(400, "File too large (5 MB max)")
+    if len(data) > config.MAX_UPLOAD_MB * 1_000_000:
+        raise HTTPException(400, f"File too large ({config.MAX_UPLOAD_MB:g} MB max)")
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
         tmp.write(data)
     text = rag.read_resume_file(Path(tmp.name))

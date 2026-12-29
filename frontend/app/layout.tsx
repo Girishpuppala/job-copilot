@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import AccessGate from "@/components/AccessGate";
 import Nav from "@/components/Nav";
 import "./globals.css";
 
@@ -12,7 +13,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="en">
       <body>
         <Nav />
-        <main>{children}</main>
+        <main><AccessGate>{children}</AccessGate></main>
       </body>
     </html>
   );

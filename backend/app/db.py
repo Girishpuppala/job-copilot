@@ -237,6 +237,10 @@ def log_guardrail(conversation_id, kind, detail) -> None:
                   (time.time(), conversation_id, kind, detail[:500]))
 
 
+def spend_since(ts: float) -> float:
+    return float(rows("SELECT COALESCE(SUM(cost_usd), 0) AS c FROM llm_calls WHERE ts >= ?", (ts,))[0]["c"])
+
+
 def list_resume_versions() -> list[dict]:
     return rows("SELECT id, created, job_id, application_id, base_source, score_before, score_after, file_path"
                 " FROM resume_versions ORDER BY created DESC")

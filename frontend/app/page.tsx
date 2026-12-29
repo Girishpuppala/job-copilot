@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Markdown from "@/components/Markdown";
-import { API, AgentEvent, Totals, getJSON, ms, streamChat, usd } from "@/lib/api";
+import { API, AgentEvent, Totals, downloadFile, getJSON, ms, streamChat, uploadResume, usd } from "@/lib/api";
 
 type ToolPart = {
   kind: "tool"; id: string; name: string;
@@ -95,13 +95,13 @@ function TailorCard({ r }: { r: TailorResult }) {
         <span className="big">{r.score_before}</span><span className="muted">→</span>
         <span className="big">{r.score_after}</span>
         <span className={`badge ${up > 0 ? "good" : ""}`}>{up > 0 ? `+${up}` : "no change"}</span>
-        <a className="btn" href={`${API}${r.download}`} style={{ marginLeft: "auto", textDecoration: "none" }}>
+        <button className="btn" onClick={() => downloadFile(r.download, `resume_v${r.version_id}.docx`)} style={{ marginLeft: "auto" }}>
           Download .docx (v{r.version_id})
-        </a>
-        <a href={`${API}${r.download}?fmt=md`} style={{ fontSize: 13 }}>.md</a>
+        </button>
+        <a href="#" onClick={(e) => { e.preventDefault(); downloadFile(`${r.download}?fmt=md`, `resume_v${r.version_id}.md`); }} style={{ fontSize: 13 }}>.md</a>
       </div>
       {r.best_version_id !== r.version_id && (
-        <div className="guard">Best so far is v{r.best_version_id} ({r.best_score}). <a href={`${API}/api/resume-versions/${r.best_version_id}/download`}>Download it</a></div>
+        <div className="guard">Best so far is v{r.best_version_id} ({r.best_score}). <a href="#" onClick={(e) => { e.preventDefault(); downloadFile(`/api/resume-versions/${r.best_version_id}/download`, `resume_v${r.best_version_id}.docx`); }}>Download it</a></div>
       )}
       {r.changes.length > 0 && (
         <div className="meta" style={{ marginTop: 0 }}>
@@ -266,12 +266,9 @@ export default function ChatPage() {
   }
 
   async function upload(file: File) {
-    const form = new FormData();
-    form.append("file", file);
     setUploadMsg("Indexing…");
-    const res = await fetch(`${API}/api/resume`, { method: "POST", body: form });
-    const body = await res.json();
-    if (!res.ok) { setUploadMsg(body.detail ?? "Upload failed"); return; }
+    let body;
+    try { body = await uploadResume(file); } catch (err) { setUploadMsg(err instanceof Error ? err.message : "Upload failed"); return; }
     setUploadMsg(`Using ${body.resume} (${body.chunks} chunks, ${body.retrieval})`);
     getJSON<Health>("/api/health").then(setHealth).catch(() => {});
   }

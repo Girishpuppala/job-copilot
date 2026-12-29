@@ -33,11 +33,20 @@ MAX_TOOL_CALLS = int(os.environ.get("COPILOT_MAX_TOOL_CALLS", "20"))  # tool cal
 
 DB_PATH = Path(os.environ.get("COPILOT_DB", DATA_DIR / "copilot.db"))
 RESUME_PATH = Path(os.environ.get("COPILOT_RESUME", DATA_DIR / "resume.md"))
+# The sample ships with the code, so it's found even when DATA_DIR points at a server's empty disk.
 SAMPLE_RESUME_PATH = DATA_DIR / "sample_resume.md"
+if not SAMPLE_RESUME_PATH.exists():
+    SAMPLE_RESUME_PATH = BACKEND_DIR / "data" / "sample_resume.md"
 
 # "auto" = local embeddings if fastembed + model are available, else keyword search (BM25).
 EMBEDDINGS = os.environ.get("COPILOT_EMBEDDINGS", "auto")  # auto | fastembed | bm25
 EMBED_MODEL = os.environ.get("COPILOT_EMBED_MODEL", "BAAI/bge-small-en-v1.5")
+
+# Deployment safety. All off by default for local use; set them on the server.
+ACCESS_TOKEN = os.environ.get("COPILOT_ACCESS_TOKEN", "")                         # passcode for every /api route but health
+CHAT_RATE_LIMIT = int(os.environ.get("COPILOT_CHAT_RATE_LIMIT", "0"))             # chat messages per IP per hour (0 = off)
+DAILY_BUDGET_USD = float(os.environ.get("COPILOT_DAILY_BUDGET_USD", "0"))         # stop chatting after this much spend in 24 h
+MAX_UPLOAD_MB = float(os.environ.get("COPILOT_MAX_UPLOAD_MB", "5"))
 
 FRONTEND_ORIGINS = os.environ.get("COPILOT_FRONTEND_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")
 

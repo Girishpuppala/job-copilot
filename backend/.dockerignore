@@ -1,0 +1,9 @@
+.venv
+.env
+**/__pycache__
+.pytest_cache
+tests
+evals
+data/*
+!data/sample_resume.md
+!data/jobs

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { API, getJSON, sendJSON } from "@/lib/api";
+import { downloadFile, getJSON, sendJSON } from "@/lib/api";
 
 type Application = {
   id: number; company: string; role: string; status: string; url: string | null;
@@ -102,7 +102,7 @@ export default function ApplicationsPage() {
                   <td className="num">{v.score_before}</td>
                   <td className="num"><strong>{v.score_after}</strong></td>
                   <td className="muted">{new Date(v.created * 1000).toLocaleString()}</td>
-                  <td><a href={`${API}/api/resume-versions/${v.id}/download`}>.docx</a> · <a href={`${API}/api/resume-versions/${v.id}/download?fmt=md`}>.md</a></td>
+                  <td><a href="#" onClick={(e) => { e.preventDefault(); downloadFile(`/api/resume-versions/${v.id}/download`, `resume_v${v.id}.docx`); }}>.docx</a> · <a href="#" onClick={(e) => { e.preventDefault(); downloadFile(`/api/resume-versions/${v.id}/download?fmt=md`, `resume_v${v.id}.md`); }}>.md</a></td>
                 </tr>
               );
             })}</tbody>
