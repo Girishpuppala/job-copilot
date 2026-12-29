@@ -8,16 +8,10 @@
 **Try it with a sample job post**. The demo uses a made-up sample resume and Claude Haiku; the first visit can take
 about a minute while the free server wakes up.
 
-<a href="https://job-copilot-ten-kappa.vercel.app"><img src="docs/demo/job-copilot-demo.gif" width="100%" alt="Live recording: the agent reads a job post, scores and tailors the resume, then pauses for approval before updating the tracker"/></a>
-
-🎬 **[Watch the 90-second walkthrough, with narration](docs/demo/job-copilot-demo.mp4)**: the real app recorded live, with the AI's wording
-from the built-in offline mock model ([`evals/mock_anthropic.py`](backend/evals/mock_anthropic.py)). The public demo runs on Claude Haiku.
-
-
-
 https://github.com/user-attachments/assets/3b23bb0d-5d14-43c5-82f2-be87fd1fde05
 
-
+🎬 **90-second walkthrough, with narration** (turn the sound on): the real app recorded live, with the AI's wording
+from the built-in offline mock model ([`evals/mock_anthropic.py`](backend/evals/mock_anthropic.py)). The public demo runs on Claude Haiku.
 
 **An AI agent for job hunting that does the work, not just answers questions.** Paste a job post or link and it
 checks the role (visa sponsorship, level, years), scores your resume requirement by requirement, rewrites your
