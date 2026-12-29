@@ -79,6 +79,25 @@ A score optimizer is tempted to stuff keywords, so every rewrite passes code che
 
 So the "after" score is the **maximum your real experience supports**. Gaps that remain are real.
 
+**Your layout is kept.** The output matches what you uploaded:
+
+| You uploaded | You get |
+|---|---|
+| PDF | the same PDF, with only the rewritten lines changed (`app/pdf_edit.py`) |
+| Word (.docx) | a copy of your document with the paragraphs edited in place |
+| Markdown / text | a clean Word document |
+
+For a PDF, each bullet is found by its words and re-typeset at its original baselines, indent, size, colour
+and justification; bullets, rules and links are untouched. A rewrite must fit in the lines the original used,
+otherwise it is refused with "shorten by about N characters" and the agent tries again, so the page never
+reflows. Text it can't locate (some two-column layouts) is refused rather than silently left out.
+
+Fonts: new text uses the resume's **own embedded font** when it contains every letter needed (PDFs from Chrome,
+Google Docs and most web builders keep a usable map). Otherwise it uses Liberation Serif / Sans, which have the
+same letter widths as Times New Roman / Arial (SIL Open Font License, in `app/fonts/`); for a resume in another
+font, such as Calibri, the rewritten lines can look slightly different, so upload the Word file for those. PDF editing uses PyMuPDF, which is AGPL-licensed: fine for personal use, but a
+public service built on this code must offer its source.
+
 ## Guardrails
 
 A job post is written by a stranger, so it's treated as **data, never instructions**. Layers, each covered by
@@ -96,7 +115,7 @@ A job post is written by a stranger, so it's treated as **data, never instructio
 
 ```powershell
 cd backend
-uv run pytest -q                        # 95 unit, agent-loop, parser and guardrail tests (no API key)
+uv run pytest -q                        # 110 unit, agent-loop, parser, PDF and guardrail tests (no API key)
 uv run python -m evals.run_evals        # offline suites: retrieval, scoring, 20 job posts, injection
 uv run python -m evals.run_evals --live # + real agent on 6 cases (uses your API key, ~$0.30)
 ```
@@ -165,6 +184,23 @@ Plus `COPILOT_FRONTEND_ORIGINS` (your Vercel URL, for CORS) and `COPILOT_MAX_UPL
 minute) and loses its files on every restart, so the database and uploaded resume reset to the sample. That is fine
 for a demo link. For daily use, switch the service to a paid plan and uncomment the `disk` block in `render.yaml`.
 
+## Keeping costs down
+
+Measured on real runs with Sonnet 5.5, scoring one job post cost $0.05 to $0.23 and scoring plus tailoring cost
+$0.16 to $0.50. What the app now does about it:
+
+- **Conversation caching.** Every agent step re-sends the conversation so far. A second cache breakpoint on the
+  latest message means earlier steps are re-read at the cache price ($0.10 vs $2 per million tokens on Sonnet).
+  Replaying the logged runs puts the saving at roughly 40 to 60% per run.
+- **The pasted job post isn't copied.** `read_job_post(from_message=true)` takes it from your message, so the
+  model doesn't re-type it as output tokens (the priciest kind) and it isn't sent back in again.
+- **Short replies.** The cards already show the score table, rewrites and download, so replies stay brief.
+- **Model picker** next to Send. Haiku 5.5 costs about 1/20 of Sonnet per token: use it to score many posts,
+  then switch to Sonnet to tailor the ones you'll apply to. Your choice is remembered in the browser.
+
+Free before you spend: the visa, seniority and years checks are pattern-based, so a "no sponsorship" or
+"10+ years" post is flagged the moment it's read.
+
 ## Cost & latency dashboard
 
 Every model call logs input, output and cache tokens, cost, total latency and time to first token. Every tool
@@ -181,7 +217,8 @@ backend/
   app/llm.py          Messages API streaming client (httpx) + scripted fake model
   app/tools.py        the agent's tools
   app/jobparse.py     visa, citizenship, clearance, seniority, years, work mode, salary from a job post
-  app/tailor.py       resume rewrites with honesty checks, .docx output
+  app/tailor.py       resume rewrites with honesty checks; output in your file's format
+  app/pdf_edit.py     edit a PDF resume in place: same layout, only rewritten lines change
   app/rag.py          chunking, BM25, local embeddings, hybrid search
   app/guardrails.py   sanitize, detect, wrap, SSRF, tool policy, canary
   app/main.py         FastAPI: /api/chat (SSE), applications, drafts, resume upload, metrics

@@ -65,3 +65,15 @@ def test_daily_budget_cap(client, monkeypatch):
 async def _empty():
     if False:
         yield {}
+
+
+def test_unknown_model_is_refused(client):
+    r = client.post("/api/chat", json={"message": "hi", "model": "gpt-9"})
+    assert r.status_code == 400 and "Unknown model" in r.json()["detail"]
+
+
+def test_chosen_model_is_used(client, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(main.Agent, "run", lambda self, *a, **k: (seen.setdefault("model", self.llm.model), _empty())[1])
+    assert client.post("/api/chat", json={"message": "hi", "model": "claude-haiku-5-5"}).status_code == 200
+    assert seen["model"] == "claude-haiku-5-5"

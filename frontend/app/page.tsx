@@ -16,7 +16,7 @@ type Turn =
   | { role: "user"; text: string }
   | { role: "assistant"; parts: Part[]; totals?: Totals; error?: string; streaming: boolean; awaiting?: boolean };
 
-type Health = { model: string; api_key_set: boolean; resume: string; resume_chunks: number; retrieval: string };
+type Health = { model: string; models?: string[]; api_key_set: boolean; resume: string; resume_chunks: number; retrieval: string };
 
 type Requirement = { requirement: string; importance: string; status: string; relevance: number; evidence: string | null };
 type TailorResult = {
@@ -26,8 +26,17 @@ type TailorResult = {
   rejected: { chunk_id: string; proposed: string; reason: string }[];
   still_weak: { requirement: string; status: string }[];
   download: string;
+  file_type?: string;
 };
 type ScoreResult = { score: number; summary: Record<string, number>; missing_must_haves: string[]; requirements: Requirement[]; retrieval: string; years_of_experience?: number; keyword_match?: number | null; missing_keywords?: string[] };
+
+// Haiku is about 20x cheaper per token than Sonnet: good for scoring many posts; Sonnet writes better rewrites.
+const MODEL_LABELS: Record<string, string> = {
+  "claude-haiku-5-5": "Haiku 5.5 · cheapest, for scoring",
+  "claude-sonnet-5-5": "Sonnet 5.5 · best for tailoring",
+  "claude-opus-5-5": "Opus 5.5 · most capable, priciest",
+};
+const MODEL_KEY = "copilot-model";
 
 const EXAMPLES = [
   "Score my resume against this job post: (paste the post here)",
@@ -95,13 +104,13 @@ function TailorCard({ r }: { r: TailorResult }) {
         <span className="big">{r.score_before}</span><span className="muted">→</span>
         <span className="big">{r.score_after}</span>
         <span className={`badge ${up > 0 ? "good" : ""}`}>{up > 0 ? `+${up}` : "no change"}</span>
-        <button className="btn" onClick={() => downloadFile(r.download, `resume_v${r.version_id}.docx`)} style={{ marginLeft: "auto" }}>
-          Download .docx (v{r.version_id})
+        <button className="btn" onClick={() => downloadFile(r.download, `resume_v${r.version_id}.${r.file_type ?? "docx"}`)} style={{ marginLeft: "auto" }}>
+          Download .{r.file_type ?? "docx"} (v{r.version_id})
         </button>
         <a href="#" onClick={(e) => { e.preventDefault(); downloadFile(`${r.download}?fmt=md`, `resume_v${r.version_id}.md`); }} style={{ fontSize: 13 }}>.md</a>
       </div>
       {r.best_version_id !== r.version_id && (
-        <div className="guard">Best so far is v{r.best_version_id} ({r.best_score}). <a href="#" onClick={(e) => { e.preventDefault(); downloadFile(`/api/resume-versions/${r.best_version_id}/download`, `resume_v${r.best_version_id}.docx`); }}>Download it</a></div>
+        <div className="guard">Best so far is v{r.best_version_id} ({r.best_score}). <a href="#" onClick={(e) => { e.preventDefault(); downloadFile(`/api/resume-versions/${r.best_version_id}/download`, `resume_v${r.best_version_id}.${r.file_type ?? "docx"}`); }}>Download it</a></div>
       )}
       {r.changes.length > 0 && (
         <div className="meta" style={{ marginTop: 0 }}>
@@ -115,7 +124,7 @@ function TailorCard({ r }: { r: TailorResult }) {
           <div className="add">{a.after}</div>
         </div>
       ))}
-      {r.rejected.length > 0 && <h3 style={{ fontSize: 13, margin: "10px 0 4px" }}>Rejected by the honesty check ({r.rejected.length})</h3>}
+      {r.rejected.length > 0 && <h3 style={{ fontSize: 13, margin: "10px 0 4px" }}>Not used ({r.rejected.length}): failed the honesty check or did not fit the layout</h3>}
       {r.rejected.map((x) => (
         <div key={x.chunk_id} className="guard">🛡 <span className="mono">{x.chunk_id}</span>: {x.reason}
           <div className="muted" style={{ fontSize: 12 }}>{x.proposed}</div></div>
@@ -181,6 +190,14 @@ export default function ChatPage() {
   const [health, setHealth] = useState<Health | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
   const [uploadMsg, setUploadMsg] = useState<string | null>(null);
+  // Read once on the client; the picker only renders after /api/health loads, so no hydration mismatch.
+  const [model, setModel] = useState<string>(() => {
+    try { return localStorage.getItem(MODEL_KEY) ?? ""; } catch { return ""; }
+  });
+  function chooseModel(m: string) {
+    setModel(m);
+    try { localStorage.setItem(MODEL_KEY, m); } catch { /* storage unavailable */ }
+  }
   const endRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -238,7 +255,7 @@ export default function ChatPage() {
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     try {
-      await streamChat(msg || null, conversationId, apply, ctrl.signal, approvals);
+      await streamChat(msg || null, conversationId, apply, ctrl.signal, approvals, model);
     } catch (err) {
       if ((err as Error).name !== "AbortError") apply({ type: "error", message: (err as Error).message });
       else apply({ type: "error", message: "Stopped." });
@@ -358,7 +375,13 @@ export default function ChatPage() {
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); } }}
         />
-        <div style={{ display: "flex", gap: 8 }}>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          {health?.models && health.models.length > 1 && (
+            <select aria-label="Model" value={model || health.model} disabled={busy}
+                    onChange={(e) => chooseModel(e.target.value)} style={{ fontSize: 12, maxWidth: 230 }}>
+              {health.models.map((m) => <option key={m} value={m}>{MODEL_LABELS[m] ?? m}</option>)}
+            </select>
+          )}
           {busy ? <button type="button" className="secondary" onClick={() => abortRef.current?.abort()}>Stop</button>
                 : <button type="submit" disabled={!input.trim()}>Send</button>}
           <button type="button" className="secondary" disabled={busy} onClick={() => { setTurns([]); setConversationId(null); }}>New</button>

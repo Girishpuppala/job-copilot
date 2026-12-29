@@ -71,11 +71,12 @@ export async function streamChat(
   onEvent: (e: AgentEvent) => void,
   signal?: AbortSignal,
   approvals?: Record<string, "approve" | "reject">,
+  model?: string,
 ): Promise<void> {
   const res = await fetch(`${API}/api/chat`, {
     method: "POST",
     headers: authHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ message, conversation_id: conversationId, approvals }),
+    body: JSON.stringify({ message, conversation_id: conversationId, approvals, model: model || undefined }),
     signal,
   });
   await check(res, "Backend");

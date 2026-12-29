@@ -31,15 +31,19 @@ def _plan(messages: list) -> tuple[list, str]:
     """Decide the next assistant turn from how far the conversation has got."""
     last_user = messages[-1]
     results = [b for b in last_user["content"] if isinstance(last_user["content"], list) and b.get("type") == "tool_result"]
-    first_user = next(m for m in reversed(messages) if m["role"] == "user" and isinstance(m["content"], str))
-    text = first_user["content"]
+    def user_text(m):   # the real API accepts a string or a list of blocks (we add a cache marker, so a list)
+        if isinstance(m["content"], str):
+            return m["content"]
+        texts = [b.get("text", "") for b in m["content"] if b.get("type") == "text"]
+        return "\n".join(texts) if texts and not any(b.get("type") == "tool_result" for b in m["content"]) else None
+    text = next(t for m in reversed(messages) if m["role"] == "user" and (t := user_text(m)) is not None)
     done_tools = [b["name"] for m in messages if m["role"] == "assistant" for b in m["content"] if b.get("type") == "tool_use"]
 
     if not results:
         if len(text) < 200:
             return [{"type": "text", "text": "Paste a job post (or its URL) and I'll score your resume against it."}], "end_turn"
         return [{"type": "text", "text": "I'll read the job post first."},
-                {"type": "tool_use", "id": "toolu_read", "name": "read_job_post", "input": {"text": text}}], "tool_use"
+                {"type": "tool_use", "id": "toolu_read", "name": "read_job_post", "input": {"from_message": True}}], "tool_use"
     if "record_job_details" not in done_tools:
         job = json.loads(results[0]["content"]) if not results[0].get("is_error") else {}
         sig = job.get("signals", {})

@@ -158,3 +158,24 @@ def test_colleague_seniority_is_not_the_roles_level():
     text = "About the job\nAbout Acme\nYou build features with a senior engineer next to you. Up to 2 years of experience."
     assert jobparse.job_signals(text)["seniority"] == "junior"
     assert jobparse.job_signals("Description\nAI Engineer (Mid-Level)\nShip features.")["seniority"] == "mid"
+
+
+def test_cache_breakpoint_goes_on_the_last_block_without_changing_history():
+    from app.llm import with_cache_breakpoint
+    msgs = [{"role": "user", "content": "first"},
+            {"role": "assistant", "content": [{"type": "text", "text": "ok"}, {"type": "tool_use", "id": "t", "name": "x", "input": {}}]},
+            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "content": "big result"}]}]
+    out = with_cache_breakpoint(msgs)
+    assert out[-1]["content"][-1]["cache_control"] == {"type": "ephemeral"}
+    assert "cache_control" not in msgs[-1]["content"][-1]            # original untouched
+    assert with_cache_breakpoint([{"role": "user", "content": "hi"}])[0]["content"][0]["cache_control"]
+
+
+def test_pasted_post_is_read_from_the_message_not_copied(fresh_db):
+    from app.tools import ToolContext, read_job_post
+    ctx = ToolContext("c")
+    ctx.last_user_text = job("acme_ai_engineer.txt")
+    res = asyncio.run(read_job_post(ctx, from_message=True))
+    assert res["job_id"] and "user's message above" in res["job_post"]
+    assert len(res["job_post"]) < 300                                 # the post isn't sent to the model again
+    assert db.get_job(res["job_id"])["text"].startswith(job("acme_ai_engineer.txt")[:40].strip()[:20])

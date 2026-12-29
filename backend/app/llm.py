@@ -30,6 +30,26 @@ class LLM(Protocol):
     def stream_message(self, *, system: str, messages: list, tools: list) -> AsyncIterator[dict]: ...
 
 
+def with_cache_breakpoint(messages: list) -> list:
+    """A copy of messages with a cache marker on the last block (the conversation itself is never changed)."""
+    if not messages:
+        return messages
+    out = list(messages)
+    last = dict(out[-1])
+    content = last["content"]
+    if isinstance(content, str):
+        content = [{"type": "text", "text": content}]
+    content = [dict(b) for b in content]
+    for b in reversed(content):
+        if b.get("type") in ("text", "tool_result", "tool_use", "image", "document") and \
+                not (b.get("type") == "text" and not b.get("text")):
+            b["cache_control"] = {"type": "ephemeral"}
+            break
+    last["content"] = content
+    out[-1] = last
+    return out
+
+
 class AnthropicLLM:
     def __init__(self, api_key: str | None = None, model: str | None = None, max_tokens: int | None = None):
         self.api_key = api_key or config.ANTHROPIC_API_KEY
@@ -41,9 +61,11 @@ class AnthropicLLM:
             raise LLMError("ANTHROPIC_API_KEY is not set. Put it in backend/.env (see .env.example).")
         body = {
             "model": self.model, "max_tokens": self.max_tokens, "stream": True,
-            # Cache the long, unchanging system prompt + tool list: later steps re-read it for ~5% of the price.
+            # Two cache breakpoints. 1: the unchanging tool list + system prompt. 2: the end of the conversation,
+            # so the next step re-reads everything so far (job post, resume chunks, earlier tool results) at the
+            # cache price (5% of normal input) instead of paying full price again on every step.
             "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-            "tools": tools, "messages": messages,
+            "tools": tools, "messages": with_cache_breakpoint(messages),
         }
         headers = {"x-api-key": self.api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"}
 

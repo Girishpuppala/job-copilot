@@ -123,6 +123,34 @@ def review_edit(chunk: rag.Chunk, new_text: str, index: rag.ResumeIndex, req_ter
     return rv
 
 
+_LAYOUT_CACHE: dict = {}
+
+
+def pdf_layout():
+    """The uploaded PDF's layout, when the resume came from a PDF (cached until the file changes)."""
+    original = original_upload()
+    if original is None or original.suffix.lower() != ".pdf":
+        return None
+    from . import pdf_edit
+    key = (str(original), original.stat().st_mtime)
+    if _LAYOUT_CACHE.get("key") != key:
+        try:
+            _LAYOUT_CACHE.update(key=key, layout=pdf_edit.PdfLayout(original))
+        except Exception:  # unreadable PDF: fall back to a plain document
+            _LAYOUT_CACHE.update(key=key, layout=None)
+    return _LAYOUT_CACHE["layout"]
+
+
+def layout_limits(chunk: rag.Chunk) -> dict | None:
+    """How much room this bullet has in the PDF, so the model can write to fit."""
+    layout = pdf_layout()
+    slot = layout.find(chunk.body) if layout and chunk.body else None
+    if slot is None:
+        return None
+    per_line = int((slot.x1 - slot.x0) / (slot.size * 0.45))   # average glyph ~0.45 em in Times/Arial
+    return {"lines": slot.capacity, "approx_chars": per_line * slot.capacity}
+
+
 def apply_edits(index: rag.ResumeIndex, edits: dict[str, str], requirements: list[dict]) -> TailorOutcome:
     by_id = {c.id: c for c in index.chunks}
     req_terms = _requirement_terms(requirements)
@@ -137,6 +165,21 @@ def apply_edits(index: rag.ResumeIndex, edits: dict[str, str], requirements: lis
                                            "unknown chunk id; use ids from get_resume_chunks"))
             continue
         rv = review_edit(chunk, new_text, index, req_terms)
+        layout = pdf_layout() if rv.ok else None
+        if layout is not None:
+            # Your PDF keeps its exact layout, so a rewrite must fit in the lines the original used.
+            slot = layout.find(chunk.body)
+            if slot is None:
+                # Can't place it in the PDF (unusual layout, e.g. two columns): don't claim a change
+                # the downloaded file wouldn't show.
+                rv.ok = False
+                rv.reason = "couldn't locate this text in your PDF's layout, so it can't be rewritten in place"
+            else:
+                fits, over = layout.fit(slot, rv.after)
+                if not fits:
+                    rv.ok = False
+                    rv.reason = (f"too long for your PDF layout: this bullet has {slot.capacity} "
+                                 f"line{'s' if slot.capacity > 1 else ''}; shorten by about {over + 3} characters")
         (outcome.accepted if rv.ok else outcome.rejected).append(rv)
         if rv.ok:
             first = lines[chunk.lines[0]]
@@ -184,10 +227,19 @@ def write_docx(version_id: int, text: str, accepted: list[Review], label: str) -
             key = norm(rv.before)[:60]
             for p in paragraphs:
                 if key and norm(p.text).startswith(key):
-                    runs = p.runs
+                    runs = [r for r in p.runs if r.text]
                     if runs:
-                        runs[0].text = rv.after
-                        for r in runs[1:]:
+                        # Keep a leading bold label ("Languages:") in its own run so it stays bold;
+                        # the rest takes the formatting of the first body run.
+                        label = runs[0].text if (runs[0].bold and len(runs) > 1) else ""
+                        if label and rv.after.startswith(label.strip()):
+                            body_runs = runs[1:]
+                            rest = rv.after[len(label.strip()):].lstrip(" ")
+                            body_runs[0].text = ("" if label.endswith(" ") else " ") + rest
+                        else:
+                            body_runs = runs
+                            body_runs[0].text = rv.after
+                        for r in body_runs[1:]:
                             r.text = ""
                     break
         document.save(str(path))
@@ -219,6 +271,19 @@ def write_docx(version_id: int, text: str, accepted: list[Review], label: str) -
     return path
 
 
+def write_resume_file(version_id: int, text: str, accepted: list[Review], label: str) -> Path:
+    """PDF upload -> the same PDF with only the rewritten lines changed. DOCX -> your document edited
+    in place. Anything else -> a clean Word document."""
+    original = original_upload()
+    if original is not None and original.suffix.lower() == ".pdf" and pdf_layout() is not None:
+        from . import pdf_edit
+        TAILORED_DIR().mkdir(parents=True, exist_ok=True)
+        path = TAILORED_DIR() / f"resume_{version_id}_{_safe_name(label)}.pdf"
+        pdf_edit.PdfLayout(original).write([(rv.before, rv.after) for rv in accepted], path)
+        return path
+    return write_docx(version_id, text, accepted, label)
+
+
 def original_upload() -> Path | None:
     for ext in (".docx", ".pdf", ".md", ".txt"):
         p = config.DATA_DIR / f"resume_original{ext}"
@@ -235,7 +300,7 @@ def save_version(job_id, application_id, base_source, text, score_before, score_
             (time.time(), job_id, application_id, base_source, text, score_before, score_after,
              json.dumps(edits), ""))
         vid = cur.lastrowid
-    path = write_docx(vid, text, accepted, label)
+    path = write_resume_file(vid, text, accepted, label)
     with db.tx() as c:
         c.execute("UPDATE resume_versions SET file_path = ? WHERE id = ?", (str(path), vid))
     return vid, path

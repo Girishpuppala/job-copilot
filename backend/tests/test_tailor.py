@@ -92,6 +92,9 @@ def test_uploaded_docx_formatting_is_preserved(tmp_path):
     src.add_heading("Skills", 1)
     src.add_paragraph("Frontend: React, Next.js", style="List Bullet")
     src.add_paragraph("Languages: Python, TypeScript, SQL", style="List Bullet")
+    tools_p = src.add_paragraph(style="List Bullet")
+    tools_p.add_run("Tools:").bold = True
+    tools_p.add_run(" Docker, GitHub Actions, PostgreSQL")
     path = config.DATA_DIR / "resume_original.docx"
     src.save(str(path))
     rag.set_resume_text(rag.read_resume_file(path), "resume.docx")
@@ -103,6 +106,24 @@ def test_uploaded_docx_formatting_is_preserved(tmp_path):
     assert bullet.text == "Frontend: React, Next.js, TypeScript" and bullet.style.name == "List Bullet"
     summary = next(p for p in out.paragraphs if p.text.startswith("Backend engineer"))
     assert summary.runs[0].italic is True  # untouched paragraphs keep their formatting
+
+
+def test_docx_bold_label_stays_bold(tmp_path):
+    src = docx.Document()
+    src.add_heading("Sam Lee", 0)
+    src.add_heading("Skills", 1)
+    p = src.add_paragraph(style="List Bullet")
+    p.add_run("Tools:").bold = True
+    p.add_run(" Docker, GitHub Actions, PostgreSQL, Python")
+    path = config.DATA_DIR / "resume_original.docx"
+    src.save(str(path))
+    rag.set_resume_text(rag.read_resume_file(path), "resume.docx")
+    chunk = next(c for c in rag.get_index().chunks if "Docker" in c.body)
+    r, _ = tailor({chunk.id: "Tools: Python, Docker, PostgreSQL, GitHub Actions"})
+    out = docx.Document(db.get_resume_version(r["version_id"])["file_path"])
+    line = next(p for p in out.paragraphs if "Docker" in p.text)
+    assert line.text == "Tools: Python, Docker, PostgreSQL, GitHub Actions"
+    assert line.runs[0].bold and line.runs[0].text == "Tools:" and not line.runs[1].bold
 
 
 def test_agent_tailoring_flow_and_download_api():

@@ -13,8 +13,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel
 
-from . import config, db, rag
+from . import config, db, pricing, rag
 from .agent import Agent, get_conversation
+from .llm import AnthropicLLM
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
@@ -67,6 +68,7 @@ class ChatRequest(BaseModel):
     message: str | None = None
     conversation_id: str | None = None
     approvals: dict[str, str] | None = None  # {tool_use_id: "approve" | "reject"}
+    model: str | None = None                 # per-message choice, e.g. Haiku for quick scoring
 
 
 class ApplicationIn(BaseModel):
@@ -83,15 +85,18 @@ def health(request: Request):
     if config.ACCESS_TOKEN and not _token_ok(request):   # don't describe a private deployment to strangers
         return {"ok": True, "auth_required": True, "authorized": False}
     idx = rag.get_index()
-    return {"ok": True, "auth_required": bool(config.ACCESS_TOKEN), "authorized": True, "model": config.MODEL, "api_key_set": bool(config.ANTHROPIC_API_KEY),
+    return {"ok": True, "auth_required": bool(config.ACCESS_TOKEN), "authorized": True, "model": config.MODEL,
+            "models": list(pricing.PRICES), "api_key_set": bool(config.ANTHROPIC_API_KEY),
             "resume": idx.source, "resume_chunks": len(idx.chunks), "retrieval": idx.mode}
 
 
 @app.post("/api/chat")
 async def chat(req: ChatRequest, request: Request):
     check_chat_limits(request)
+    if req.model and req.model not in pricing.PRICES:
+        raise HTTPException(400, f"Unknown model. Use one of: {', '.join(pricing.PRICES)}")
     conv = get_conversation(req.conversation_id)
-    agent = Agent(llm=LLM_FACTORY() if LLM_FACTORY else None)
+    agent = Agent(llm=LLM_FACTORY() if LLM_FACTORY else AnthropicLLM(model=req.model) if req.model else None)
 
     async def events():
         yield f"data: {json.dumps({'type': 'conversation', 'conversation_id': conv.id})}\n\n"
@@ -159,7 +164,7 @@ def resume_versions():
 
 
 @app.get("/api/resume-versions/{version_id}/download")
-def download_resume_version(version_id: int, fmt: str = "docx"):
+def download_resume_version(version_id: int, fmt: str = "file"):
     v = db.get_resume_version(version_id)
     if not v:
         raise HTTPException(404, "not found")
@@ -169,8 +174,9 @@ def download_resume_version(version_id: int, fmt: str = "docx"):
     path = Path(v["file_path"] or "")
     if not path.exists():
         raise HTTPException(404, "file missing; tailor again to regenerate it")
-    return FileResponse(path, filename=path.name,
-                        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    media = ("application/pdf" if path.suffix.lower() == ".pdf"
+             else "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    return FileResponse(path, filename=path.name, media_type=media)
 
 
 @app.get("/api/metrics")
