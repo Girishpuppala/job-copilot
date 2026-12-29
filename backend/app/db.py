@@ -1,6 +1,7 @@
 """SQLite storage: jobs, applications, outreach drafts, and per-call metrics for the dashboard."""
 
 import json
+import re
 import sqlite3
 import threading
 import time
@@ -100,6 +101,8 @@ def _connect(path: Path) -> sqlite3.Connection:
     cols = {r[1] for r in conn.execute("PRAGMA table_info(jobs)")}
     if "details" not in cols:
         conn.execute("ALTER TABLE jobs ADD COLUMN details TEXT")
+    if "scoring" not in cols:   # the requirements a job was scored against, so re-scoring is consistent
+        conn.execute("ALTER TABLE jobs ADD COLUMN scoring TEXT")
     conn.commit()
     return conn
 
@@ -151,6 +154,47 @@ def add_job(source: str, text: str, flags: list[str]) -> int:
 def set_job_details(job_id: int, details: dict) -> None:
     with tx() as c:
         c.execute("UPDATE jobs SET details = ? WHERE id = ?", (json.dumps(details), job_id))
+
+
+def set_job_scoring(job_id: int, scoring: dict) -> None:
+    with tx() as c:
+        c.execute("UPDATE jobs SET scoring = ? WHERE id = ?", (json.dumps(scoring), job_id))
+
+
+_REQ_ID = re.compile(r"(?:requisition\s*id|job\s*id|req(?:uisition)?\s*(?:#|no\.?|number)|job\s*(?:#|no\.?|number))"
+                     r"\s*[:#]?\s*([A-Za-z]{0,4}-?\d{3,})", re.I)
+
+
+def _posting_id(text: str) -> str | None:
+    m = _REQ_ID.search(text) or re.search(r"\b(JR\d{4,}|R-?\d{5,}|REQ-?\d{4,})\b", text)
+    return m.group(1).upper().replace("-", "") if m else None
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) > 2}
+
+
+def same_posting(a: str, b: str) -> bool:
+    """Is b the same job post as a? Same requisition id, or most of the shorter text appears in the longer one
+    (a trimmed copy and the full paste of one post count as the same)."""
+    ida, idb = _posting_id(a), _posting_id(b)
+    if ida and idb:
+        return ida == idb
+    wa, wb = _words(a), _words(b)
+    small = min(len(wa), len(wb))
+    return small >= 40 and len(wa & wb) / small >= 0.85
+
+
+def previous_scoring(job_id: int) -> dict | None:
+    """The most recent earlier scoring of the same posting: {"job_id", "requirements", "score", "at"}."""
+    job = get_job(job_id)
+    if not job:
+        return None
+    for other in rows("SELECT id, text, scoring FROM jobs WHERE id != ? AND scoring IS NOT NULL ORDER BY id DESC",
+                      (job_id,)):
+        if same_posting(job["text"], other["text"]):
+            return {"job_id": other["id"], **json.loads(other["scoring"])}
+    return None
 
 
 def get_job(job_id: int) -> dict | None:

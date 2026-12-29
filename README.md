@@ -198,6 +198,10 @@ $0.16 to $0.50. What the app now does about it:
 - **Model picker** next to Send. Haiku 5.5 costs about 1/20 of Sonnet per token: use it to score many posts,
   then switch to Sonnet to tailor the ones you'll apply to. Your choice is remembered in the browser.
 
+**Consistent re-scores.** The requirements a post was scored against are saved with it. Paste the same posting
+again (same requisition id, or mostly the same text, even trimmed) and the app says you've scored it before and
+reuses that list, so the number only moves when your resume does. Ask for "fresh requirements" to re-read it.
+
 Free before you spend: the visa, seniority and years checks are pattern-based, so a "no sponsorship" or
 "10+ years" post is flagged the moment it's read.
 

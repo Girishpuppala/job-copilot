@@ -179,3 +179,33 @@ def test_pasted_post_is_read_from_the_message_not_copied(fresh_db):
     assert res["job_id"] and "user's message above" in res["job_post"]
     assert len(res["job_post"]) < 300                                 # the post isn't sent to the model again
     assert db.get_job(res["job_id"])["text"].startswith(job("acme_ai_engineer.txt")[:40].strip()[:20])
+
+
+def test_same_posting_detection():
+    full = job("acme_ai_engineer.txt")
+    trimmed = "\n".join(full.splitlines()[: max(8, len(full.splitlines()) * 2 // 3)])
+    assert db.same_posting(full, trimmed)                                     # trimmed copy = same job
+    assert db.same_posting("Role X. job requisition id JR7194. lots of text", "JR7194 other words")
+    assert not db.same_posting("Job Id: 10316 ...", "requisition id JR7194 ...")
+    other = ("Staff frontend engineer for our design system. React, TypeScript, accessibility audits, WCAG, "
+             "Storybook, visual regression testing, performance budgets, mentoring designers and engineers. ") * 3
+    assert not db.same_posting(full, other)
+
+
+def test_rescoring_the_same_posting_reuses_its_requirements(fresh_db):
+    from app.tools import ToolContext, read_job_post, score_resume
+    post = job("acme_ai_engineer.txt")
+    first = [{"text": "Python", "importance": "must", "keywords": ["python"]},
+             {"text": "Rust", "importance": "must", "keywords": ["rust"]}]
+    ctx = ToolContext("a")
+    r1 = asyncio.run(read_job_post(ctx, text=post))
+    s1 = asyncio.run(score_resume(ctx, first))
+    # Later, the same post again; the model extracts a different (easier) list this time.
+    ctx2 = ToolContext("b")
+    r2 = asyncio.run(read_job_post(ctx2, text=post + "\nApply today!"))
+    assert r2["seen_before"]["job_id"] == r1["job_id"] and r2["seen_before"]["score"] == s1["score"]
+    s2 = asyncio.run(score_resume(ctx2, [{"text": "Python", "importance": "must", "keywords": ["python"]}]))
+    assert s2["score"] == s1["score"] and "reused" in s2["consistency_note"]
+    s3 = asyncio.run(score_resume(ctx2, [{"text": "Python", "importance": "must", "keywords": ["python"]}],
+                                  fresh_requirements=True))
+    assert s3["score"] != s1["score"]                                         # user asked to re-read: new list
