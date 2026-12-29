@@ -27,6 +27,8 @@ ANTHROPIC_API_URL = os.environ.get("ANTHROPIC_API_URL", "https://api.anthropic.c
 MODEL = os.environ.get("COPILOT_MODEL", "claude-sonnet-5-5")
 MAX_TOKENS = int(os.environ.get("COPILOT_MAX_TOKENS", "4096"))
 MAX_STEPS = int(os.environ.get("COPILOT_MAX_STEPS", "10"))           # model calls per user turn
+# Pause for the user's OK before changing the tracker or saving outreach drafts.
+REQUIRE_APPROVAL = os.environ.get("COPILOT_REQUIRE_APPROVAL", "1") not in ("0", "false", "no")
 MAX_TOOL_CALLS = int(os.environ.get("COPILOT_MAX_TOOL_CALLS", "20"))  # tool calls per user turn
 
 DB_PATH = Path(os.environ.get("COPILOT_DB", DATA_DIR / "copilot.db"))

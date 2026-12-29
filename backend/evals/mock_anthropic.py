@@ -40,8 +40,16 @@ def _plan(messages: list) -> tuple[list, str]:
             return [{"type": "text", "text": "Paste a job post (or its URL) and I'll score your resume against it."}], "end_turn"
         return [{"type": "text", "text": "I'll read the job post first."},
                 {"type": "tool_use", "id": "toolu_read", "name": "read_job_post", "input": {"text": text}}], "tool_use"
-    if "score_resume" not in done_tools:
+    if "record_job_details" not in done_tools:
         job = json.loads(results[0]["content"]) if not results[0].get("is_error") else {}
+        sig = job.get("signals", {})
+        return [{"type": "tool_use", "id": "toolu_details", "name": "record_job_details", "input": {
+            "job_id": job.get("job_id"), "title": "Senior AI Engineer", "company": "Acme Robotics",
+            "seniority": sig.get("seniority", "unknown"), "work_mode": sig.get("work_mode") or "unknown",
+            "visa": {"status": sig.get("visa", {}).get("status", "not_mentioned"),
+                     **({"quote": sig["visa"]["quote"]} if sig.get("visa", {}).get("quote") else {})}}}], "tool_use"
+    if "score_resume" not in done_tools:
+        job = {"job_id": 1}
         return [{"type": "text", "text": "Now scoring your resume against the key requirements."},
                 {"type": "tool_use", "id": "toolu_score", "name": "score_resume",
                  "input": {"job_id": job.get("job_id"), "requirements": REQS}}], "tool_use"

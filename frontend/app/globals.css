@@ -113,3 +113,6 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .diff .add { padding: 6px 10px; border-top: 1px dashed var(--border); background: var(--surface-1); }
 .diff .add::before { content: "+ "; color: var(--good); font-weight: 700; }
 .diff .del::before { content: "− "; color: var(--critical); }
+
+/* approval cards */
+.approval { border: 1px solid var(--accent); border-radius: 8px; padding: 10px 12px; margin: 8px 0; background: var(--surface-1); font-size: 14px; }

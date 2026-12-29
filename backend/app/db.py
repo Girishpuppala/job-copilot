@@ -96,6 +96,11 @@ def _connect(path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    # Columns added after the first release: add them to existing databases.
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(jobs)")}
+    if "details" not in cols:
+        conn.execute("ALTER TABLE jobs ADD COLUMN details TEXT")
+    conn.commit()
     return conn
 
 
@@ -143,6 +148,11 @@ def add_job(source: str, text: str, flags: list[str]) -> int:
         return cur.lastrowid
 
 
+def set_job_details(job_id: int, details: dict) -> None:
+    with tx() as c:
+        c.execute("UPDATE jobs SET details = ? WHERE id = ?", (json.dumps(details), job_id))
+
+
 def get_job(job_id: int) -> dict | None:
     found = rows("SELECT * FROM jobs WHERE id = ?", (job_id,))
     return found[0] if found else None
@@ -178,7 +188,14 @@ def get_application(app_id: int) -> dict | None:
 
 
 def list_applications() -> list[dict]:
-    return rows("SELECT * FROM applications ORDER BY updated DESC")
+    out = rows("SELECT a.*, j.details AS job_details FROM applications a LEFT JOIN jobs j ON j.id = a.job_id"
+               " ORDER BY a.updated DESC")
+    for a in out:
+        details = json.loads(a.pop("job_details") or "{}")
+        a["seniority"] = details.get("seniority")
+        a["visa"] = details.get("visa", {}).get("status")
+        a["work_mode"] = details.get("work_mode")
+    return out
 
 
 # --- drafts -----------------------------------------------------------------------

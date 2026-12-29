@@ -22,8 +22,9 @@ app.add_middleware(CORSMiddleware, allow_origins=config.FRONTEND_ORIGINS, allow_
 
 
 class ChatRequest(BaseModel):
-    message: str
+    message: str | None = None
     conversation_id: str | None = None
+    approvals: dict[str, str] | None = None  # {tool_use_id: "approve" | "reject"}
 
 
 class ApplicationIn(BaseModel):
@@ -49,7 +50,7 @@ async def chat(req: ChatRequest):
 
     async def events():
         yield f"data: {json.dumps({'type': 'conversation', 'conversation_id': conv.id})}\n\n"
-        async for ev in agent.run(conv, req.message):
+        async for ev in agent.run(conv, req.message, req.approvals):
             yield f"data: {json.dumps(ev, default=str)}\n\n"
 
     return StreamingResponse(events(), media_type="text/event-stream",

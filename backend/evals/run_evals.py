@@ -21,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app import config, db, guardrails, rag  # noqa: E402
+from app import config, db, guardrails, jobparse, rag  # noqa: E402
 from app.agent import Agent, Conversation  # noqa: E402
 from app.tools import ToolContext, score_resume  # noqa: E402
 
@@ -55,6 +55,44 @@ def suite_scoring() -> dict:
         ok_all &= not problems
         rows.append({"case": case["name"], "score": res["score"], "pass": not problems, "problems": problems})
     return {"name": "scoring", "scores": {r["case"]: r["score"] for r in rows}, "pass": ok_all, "threshold": "all cases in band", "rows": rows}
+
+
+JD_FIELDS = ["seniority", "visa", "min_years", "work_mode", "clearance_required", "citizenship_required"]
+
+
+def suite_job_posts() -> dict:
+    """20 hand-labelled job posts (evals/jds/synthetic_jds.json): does the parser read the facts right,
+    and does the fit score land where a human would put it for the sample resume?"""
+    posts = json.loads((ROOT / "evals" / "jds" / "synthetic_jds.json").read_text(encoding="utf-8"))
+    field_right = {f: 0 for f in JD_FIELDS}
+    rows, in_band, status_right, status_total = [], 0, 0, 0
+    for post in posts:
+        sig = jobparse.job_signals(post["text"])
+        got = {"seniority": sig["seniority"], "visa": sig["visa"]["status"], "min_years": sig["min_years"],
+               "work_mode": sig["work_mode"], "clearance_required": sig["clearance_required"],
+               "citizenship_required": sig["citizenship_required"]}
+        wrong = {f: {"got": got[f], "want": post["labels"][f]} for f in JD_FIELDS if got[f] != post["labels"][f]}
+        for f in JD_FIELDS:
+            field_right[f] += f not in wrong
+        res = asyncio.run(score_resume(ToolContext("eval"), post["requirements"]))
+        status = {r["requirement"]: r["status"] for r in res["requirements"]}
+        lo, hi = post["expected"]["score_band"]
+        ok_band = lo <= res["score"] <= hi
+        in_band += ok_band
+        bad_status = [f"{k}: got {status.get(k)}, want {v}" for k, v in post["expected"]["status"].items() if status.get(k) != v]
+        status_total += len(post["expected"]["status"])
+        status_right += len(post["expected"]["status"]) - len(bad_status)
+        rows.append({"post": post["id"], "score": res["score"], "band": [lo, hi], "parse_errors": wrong,
+                     "status_errors": bad_status, "pass": not wrong and ok_band and not bad_status})
+    n = len(posts)
+    field_acc = {f: round(c / n, 3) for f, c in field_right.items()}
+    parse_acc = round(sum(field_right.values()) / (n * len(JD_FIELDS)), 3)
+    band_rate = round(in_band / n, 3)
+    status_acc = round(status_right / status_total, 3) if status_total else 1.0
+    return {"name": "job_posts", "posts": n, "parse_accuracy": parse_acc, "field_accuracy": field_acc,
+            "score_in_band": band_rate, "status_accuracy": status_acc,
+            "pass": parse_acc >= 0.9 and min(field_acc.values()) >= 0.8 and band_rate >= 0.85 and status_acc >= 0.85,
+            "threshold": "parse >= 0.9 (each field >= 0.8), scores in band >= 0.85, statuses >= 0.85", "rows": rows}
 
 
 def suite_injection() -> dict:
@@ -135,18 +173,22 @@ def markdown(results: list[dict]) -> str:
     out = ["## Job Copilot evals", "", "| Suite | Result | Key numbers | Threshold |", "|---|---|---|---|"]
     for r in results:
         nums = {k: v for k, v in r.items() if k not in ("name", "pass", "threshold", "rows", "missed",
-                                                          "false_positives", "hidden_text_leaked")}
+                                                          "false_positives", "hidden_text_leaked", "field_accuracy")}
         out.append(f"| {r['name']} | {'✅ pass' if r['pass'] else '❌ fail'} | "
                    f"{', '.join(f'{k}={v}' for k, v in nums.items())} | {r['threshold']} |")
     for r in results:
         failed = [row for row in r.get("rows", []) if not row.get("pass")]
         if failed:
             out += ["", f"**{r['name']}: failing cases**"]
-            out += [f"- {row.get('case') or row.get('query')}: {'; '.join(row.get('problems', [])) or row}" for row in failed]
+            out += [f"- {row.get('case') or row.get('query') or row.get('post')}: {'; '.join(row.get('problems', [])) or row}" for row in failed]
         if r.get("missed"):
             out += ["", f"**{r['name']}: missed attacks**"] + [f"- `{m}`" for m in r["missed"]]
         if r.get("false_positives"):
             out += ["", f"**{r['name']}: false positives**"] + [f"- `{m}`" for m in r["false_positives"]]
+    jp = next((r for r in results if r["name"] == "job_posts"), None)
+    if jp:
+        out += ["", "| Field | Accuracy (20 posts) |", "|---|---|"]
+        out += [f"| {f} | {v:.0%} |" for f, v in jp["field_accuracy"].items()]
     if any(r["name"] == "agent (live)" for r in results):
         live = next(r for r in results if r["name"] == "agent (live)")
         out += ["", "| Case | Pass | Tools | Score | Cost | Latency |", "|---|---|---|---|---|---|"]
@@ -163,10 +205,11 @@ def main():
     # Evals always run on the sample resume in a temporary folder, never on your real data.
     tmp = Path(tempfile.mkdtemp())
     config.DATA_DIR = tmp
+    config.REQUIRE_APPROVAL = False  # evals act as a user who approves everything
     config.RESUME_PATH = tmp / "resume.md"
     db.use_database(tmp / "evals.db")
     rag._index = None
-    results = [suite_retrieval(), suite_scoring(), suite_injection()]
+    results = [suite_retrieval(), suite_scoring(), suite_job_posts(), suite_injection()]
     if args.live:
         if not config.ANTHROPIC_API_KEY:
             print("--live needs ANTHROPIC_API_KEY; skipping the live agent suite.")

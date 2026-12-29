@@ -7,7 +7,9 @@ export type AgentEvent =
   | { type: "step"; step: number }
   | { type: "text"; delta: string }
   | { type: "tool_start"; id: string; name: string }
-  | { type: "tool_result"; id: string; name: string; input: Record<string, unknown>; ok: boolean; blocked: boolean; result: unknown; latency_ms: number }
+  | { type: "tool_result"; id: string; name: string; input: Record<string, unknown>; ok: boolean; blocked: boolean; rejected?: boolean; result: unknown; latency_ms: number }
+  | { type: "approval_request"; id: string; name: string; input: Record<string, unknown>; summary: string }
+  | { type: "awaiting_approval"; conversation_id: string; ids: string[]; totals: Totals }
   | { type: "guardrail"; kind: string; message: string }
   | { type: "usage"; step: number; model: string; input_tokens: number; output_tokens: number; cache_read_input_tokens: number; cost_usd: number; latency_ms: number; ttft_ms: number | null }
   | { type: "done"; text: string; conversation_id: string; totals: Totals }
@@ -19,15 +21,16 @@ export type Totals = {
 };
 
 export async function streamChat(
-  message: string,
+  message: string | null,
   conversationId: string | null,
   onEvent: (e: AgentEvent) => void,
   signal?: AbortSignal,
+  approvals?: Record<string, "approve" | "reject">,
 ): Promise<void> {
   const res = await fetch(`${API}/api/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message, conversation_id: conversationId }),
+    body: JSON.stringify({ message, conversation_id: conversationId, approvals }),
     signal,
   });
   if (!res.ok || !res.body) throw new Error(`Backend returned ${res.status}`);

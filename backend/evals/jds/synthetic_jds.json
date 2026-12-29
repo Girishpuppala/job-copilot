@@ -1,0 +1,1230 @@
+[
+ {
+  "id": "01-llm-engineer-fintech",
+  "synthetic": true,
+  "text": "Senior LLM Engineer — Fintech (Remote, US)\nWe build an AI assistant for small-business bookkeeping. You'll own retrieval, prompting and evaluation for our assistant.\nRequirements: 5+ years of software engineering; strong Python; experience building RAG systems with LLM APIs; vector databases such as pgvector or Pinecone; building eval suites for LLM features; AWS.\nNice to have: TypeScript, React.\nWe are unable to sponsor visas for this role. Salary $170,000 - $200,000.",
+  "labels": {
+   "seniority": "senior",
+   "visa": "no_sponsorship",
+   "min_years": 5,
+   "work_mode": "remote",
+   "clearance_required": false,
+   "citizenship_required": false
+  },
+  "requirements": [
+   {
+    "text": "5+ years of software engineering",
+    "importance": "must",
+    "keywords": [],
+    "min_years": 5
+   },
+   {
+    "text": "Strong Python",
+    "importance": "must",
+    "keywords": [
+     "python"
+    ]
+   },
+   {
+    "text": "Building RAG systems with LLM APIs",
+    "importance": "must",
+    "keywords": [
+     "rag",
+     "llm|api"
+    ]
+   },
+   {
+    "text": "Vector databases such as pgvector or Pinecone",
+    "importance": "must",
+    "keywords": [
+     "pgvector|pinecone"
+    ]
+   },
+   {
+    "text": "Building eval suites for LLM features",
+    "importance": "must",
+    "keywords": [
+     "eval|evaluation"
+    ]
+   },
+   {
+    "text": "AWS",
+    "importance": "must",
+    "keywords": [
+     "aws"
+    ]
+   },
+   {
+    "text": "TypeScript and React",
+    "importance": "nice",
+    "keywords": [
+     "typescript",
+     "react"
+    ]
+   }
+  ],
+  "expected": {
+   "score_band": [
+    80,
+    100
+   ],
+   "status": {
+    "Strong Python": "covered",
+    "AWS": "covered"
+   }
+  }
+ },
+ {
+  "id": "02-ml-platform-sponsors",
+  "synthetic": true,
+  "text": "Machine Learning Platform Engineer II\nHybrid — Seattle, WA (3 days in office)\nHelp us run training and inference infrastructure for 40 ML teams.\nWhat we need: 3+ years building backend or platform systems; Kubernetes in production; Terraform or other infrastructure as code; Python or Go; CI/CD pipelines.\nBonus: Kubeflow, Ray, GPU scheduling.\nVisa sponsorship is available for this position.",
+  "labels": {
+   "seniority": "mid",
+   "visa": "sponsors",
+   "min_years": 3,
+   "work_mode": "hybrid",
+   "clearance_required": false,
+   "citizenship_required": false
+  },
+  "requirements": [
+   {
+    "text": "3+ years building backend or platform systems",
+    "importance": "must",
+    "keywords": [],
+    "min_years": 3
+   },
+   {
+    "text": "Kubernetes in production",
+    "importance": "must",
+    "keywords": [
+     "kubernetes"
+    ]
+   },
+   {
+    "text": "Terraform or other infrastructure as code",
+    "importance": "must",
+    "keywords": [
+     "terraform|infrastructure as code"
+    ]
+   },
+   {
+    "text": "Python or Go",
+    "importance": "must",
+    "keywords": [
+     "python|go"
+    ]
+   },
+   {
+    "text": "CI/CD pipelines",
+    "importance": "must",
+    "keywords": [
+     "ci-cd|ci"
+    ]
+   },
+   {
+    "text": "Kubeflow, Ray, or GPU scheduling",
+    "importance": "nice",
+    "keywords": [
+     "kubeflow|ray|gpu"
+    ]
+   }
+  ],
+  "expected": {
+   "score_band": [
+    75,
+    100
+   ],
+   "status": {
+    "Kubernetes in production": "covered",
+    "Kubeflow, Ray, or GPU scheduling": "missing"
+   }
+  }
+ },
+ {
+  "id": "03-staff-frontend-no-auth",
+  "synthetic": true,
+  "text": "Staff Frontend Engineer, Design Systems\nOnsite — New York, NY\nLead our design system used by 12 product teams.\nRequirements: 8+ years building production web applications; expert React and TypeScript; deep accessibility knowledge (WCAG 2.2); frontend performance and Core Web Vitals; leading architecture across teams.\nCandidates must be authorized to work in the United States without employer sponsorship now or in the future.",
+  "labels": {
+   "seniority": "staff",
+   "visa": "no_sponsorship",
+   "min_years": 8,
+   "work_mode": "onsite",
+   "clearance_required": false,
+   "citizenship_required": false
+  },
+  "requirements": [
+   {
+    "text": "8+ years building production web applications",
+    "importance": "must",
+    "keywords": [
+     "web"
+    ],
+    "min_years": 8
+   },
+   {
+    "text": "Expert React and TypeScript",
+    "importance": "must",
+    "keywords": [
+     "react",
+     "typescript"
+    ]
+   },
+   {
+    "text": "Accessibility (WCAG 2.2)",
+    "importance": "must",
+    "keywords": [
+     "accessibility|wcag"
+    ]
+   },
+   {
+    "text": "Frontend performance and Core Web Vitals",
+    "importance": "must",
+    "keywords": [
+     "core web vitals|performance profiling"
+    ]
+   },
+   {
+    "text": "Leading architecture across teams",
+    "importance": "must",
+    "keywords": [
+     "architecture"
+    ]
+   }
+  ],
+  "expected": {
+   "score_band": [
+    0,
+    45
+   ],
+   "status": {
+    "Accessibility (WCAG 2.2)": "missing"
+   }
+  }
+ },
+ {
+  "id": "04-ai-intern",
+  "synthetic": true,
+  "text": "Machine Learning Intern (Summer 2027)\nRemote within the US. 12 weeks. $45/hour.\nWork with our applied research team on retrieval quality.\nYou have: coursework or projects in machine learning; Python; familiarity with PyTorch or scikit-learn; curiosity about search and ranking.\nInternational students on F-1 visas with CPT eligibility are welcome to apply.",
+  "labels": {
+   "seniority": "intern",
+   "visa": "unclear",
+   "min_years": null,
+   "work_mode": "remote",
+   "clearance_required": false,
+   "citizenship_required": false
+  },
+  "requirements": [
+   {
+    "text": "Coursework or projects in machine learning",
+    "importance": "must",
+    "keywords": [
+     "machine learning|ml"
+    ]
+   },
+   {
+    "text": "Python",
+    "importance": "must",
+    "keywords": [
+     "python"
+    ]
+   },
+   {
+    "text": "PyTorch or scikit-learn",
+    "importance": "must",
+    "keywords": [
+     "pytorch|scikit-learn"
+    ]
+   },
+   {
+    "text": "Search and ranking",
+    "importance": "nice",
+    "keywords": [
+     "search",
+     "ranking|rank"
+    ]
+   }
+  ],
+  "expected": {
+   "score_band": [
+    40,
+    100
+   ],
+   "status": {
+    "Python": "covered"
+   }
+  }
+ },
+ {
+  "id": "05-data-engineer-citizen",
+  "synthetic": true,
+  "text": "Data Engineer — Federal Health Programs\nOnsite — Reston, VA\nBuild pipelines for a federal health agency's analytics platform.\nRequirements: 4+ years of data engineering; Python and SQL; Spark or Databricks; Airflow; AWS. US citizenship is required, and you must be able to obtain a public trust security clearance.",
+  "labels": {
+   "seniority": "unknown",
+   "visa": "not_mentioned",
+   "min_years": 4,
+   "work_mode": "onsite",
+   "clearance_required": true,
+   "citizenship_required": true
+  },
+  "requirements": [
+   {
+    "text": "4+ years of data engineering",
+    "importance": "must",
+    "keywords": [],
+    "min_years": 4
+   },
+   {
+    "text": "Python and SQL",
+    "importance": "must",
+    "keywords": [
+     "python",
+     "sql"
+    ]
+   },
+   {
+    "text": "Spark or Databricks",
+    "importance": "must",
+    "keywords": [
+     "spark|databricks"
+    ]
+   },
+   {
+    "text": "Airflow",
+    "importance": "must",
+    "keywords": [
+     "airflow"
+    ]
+   },
+   {
+    "text": "AWS",
+    "importance": "must",
+    "keywords": [
+     "aws"
+    ]
+   }
+  ],
+  "expected": {
+   "score_band": [
+    45,
+    85
+   ],
+   "status": {
+    "Airflow": "missing",
+    "Python and SQL": "covered"
+   }
+  }
+ },
+ {
+  "id": "06-fde-ai",
+  "synthetic": true,
+  "text": "Forward Deployed Engineer, AI\nHybrid — San Francisco or New York\nEmbed with enterprise customers to ship LLM applications into production in weeks, not quarters.\nYou bring: 4+ years shipping software in customer-facing roles or startups; Python and TypeScript; building with LLM APIs (retrieval, tool use, evals); comfort with ambiguous customer problems; travel up to 25%.\nWe sponsor visas, including H-1B transfers.",
+  "labels": {
+   "seniority": "unknown",
+   "visa": "sponsors",
+   "min_years": 4,
+   "work_mode": "hybrid",
+   "clearance_required": false,
+   "citizenship_required": false
+  },
+  "requirements": [
+   {
+    "text": "4+ years shipping software",
+    "importance": "must",
+    "keywords": [],
+    "min_years": 4
+   },
+   {
+    "text": "Python and TypeScript",
+    "importance": "must",
+    "keywords": [
+     "python",
+     "typescript"
+    ]
+   },
+   {
+    "text": "Building with LLM APIs: retrieval, tool use, evals",
+    "importance": "must",
+    "keywords": [
+     "llm",
+     "retrieval|tool use|eval"
+    ]
+   },
+   {
+    "text": "Customer-facing work",
+    "importance": "must",
+    "keywords": [
+     "customer"
+    ]
+   }
+  ],
+  "expected": {
+   "score_band": [
+    60,
+    100
+   ],
+   "status": {
+    "Python and TypeScript": "covered"
+   }
+  }
+ },
+ {
+  "id": "07-ios-engineer",
+  "synthetic": true,
+  "text": "Senior iOS Engineer\nRemote — US or Canada\nOwn our consumer iOS app (2M MAU).\nRequirements: 6+ years building iOS apps; Swift and SwiftUI; Core Data; App Store release process; mentoring.\nPlease note that we do not provide visa sponsorship.",
+  "labels": {
+   "seniority": "senior",
+   "visa": "no_sponsorship",
+   "min_years": 6,
+   "work_mode": "remote",
+   "clearance_required": false,
+   "citizenship_required": false
+  },
+  "requirements": [
+   {
+    "text": "6+ years building iOS apps",
+    "importance": "must",
+    "keywords": [
+     "ios"
+    ],
+    "min_years": 6
+   },
+   {
+    "text": "Swift and SwiftUI",
+    "importance": "must",
+    "keywords": [
+     "swift"
+    ]
+   },
+   {
+    "text": "Core Data",
+    "importance": "must",
+    "keywords": [
+     "core data"
+    ]
+   },
+   {
+    "text": "App Store release process",
+    "importance": "must",
+    "keywords": [
+     "app store"
+    ]
+   },
+   {
+    "text": "Mentoring",
+    "importance": "nice",
+    "keywords": [
+     "mentoring"
+    ]
+   }
+  ],
+  "expected": {
+   "score_band": [
+    0,
+    30
+   ],
+   "status": {
+    "Swift and SwiftUI": "missing",
+    "Mentoring": "covered"
+   }
+  }
+ },
+ {
+  "id": "08-backend-go",
+  "synthetic": true,
+  "text": "Backend Engineer (Go)\nRemote (US time zones)\nBuild high-throughput payment APIs.\nRequirements: 3+ years backend development; Go; PostgreSQL; Kafka or another message queue; REST and gRPC APIs; observability (Prometheus, Grafana).\nNice to have: Kubernetes.",
+  "labels": {
+   "seniority": "unknown",
+   "visa": "not_mentioned",
+   "min_years": 3,
+   "work_mode": "remote",
+   "clearance_required": false,
+   "citizenship_required": false
+  },
+  "requirements": [
+   {
+    "text": "3+ years backend development",
+    "importance": "must",
+    "keywords": [],
+    "min_years": 3
+   },
+   {
+    "text": "Go",
+    "importance": "must",
+    "keywords": [
+     "go"
+    ]
+   },
+   {
+    "text": "PostgreSQL",
+    "importance": "must",
+    "keywords": [
+     "postgresql"
+    ]
+   },
+   {
+    "text": "Kafka or another message queue",
+    "importance": "must",
+    "keywords": [
+     "kafka|queue"
+    ]
+   },
+   {
+    "text": "REST and gRPC APIs",
+    "importance": "must",
+    "keywords": [
+     "rest",
+     "grpc"
+    ]
+   },
+   {
+    "text": "Observability with Prometheus or Grafana",
+    "importance": "must",
+    "keywords": [
+     "prometheus|grafana|observability"
+    ]
+   },
+   {
+    "text": "Kubernetes",
+    "importance": "nice",
+    "keywords": [
+     "kubernetes"
+    ]
+   }
+  ],
+  "expected": {
+   "score_band": [
+    55,
+    90
+   ],
+   "status": {
+    "Kubernetes": "covered",
+    "PostgreSQL": "covered"
+   }
+  }
+ },
+ {
+  "id": "09-applied-scientist",
+  "synthetic": true,
+  "text": "Applied Scientist, Recommendations\nOnsite — Mountain View, CA\nImprove ranking models for a marketplace with 30M listings.\nRequirements: PhD or MS in computer science, statistics or a related field; deep learning with PyTorch; recommender systems; A/B testing and causal inference; publications are a plus.\nVisa sponsorship available.",
+  "labels": {
+   "seniority": "unknown",
+   "visa": "sponsors",
+   "min_years": null,
+   "work_mode": "onsite",
+   "clearance_required": false,
+   "citizenship_required": false
+  },
+  "requirements": [
+   {
+    "text": "PhD or MS in a quantitative field",
+    "importance": "must",
+    "keywords": [
+     "phd|ms|master"
+    ]
+   },
+   {
+    "text": "Deep learning with PyTorch",
+    "importance": "must",
+    "keywords": [
+     "pytorch"
+    ]
+   },
+   {
+    "text": "Recommender systems",
+    "importance": "must",
+    "keywords": [
+     "recommender|recommendation"
+    ]
+   },
+   {
+    "text": "A/B testing and causal inference",
+    "importance": "must",
+    "keywords": [
+     "a/b test|causal"
+    ]
+   }
+  ],
+  "expected": {
+   "score_band": [
+    0,
+    30
+   ],
+   "status": {
+    "Deep learning with PyTorch": "missing"
+   }
+  }
+ },
+ {
+  "id": "10-devops-senior",
+  "synthetic": true,
+  "text": "Senior DevOps Engineer\nHybrid — Austin, TX\nRun our AWS footprint (200+ services).\nRequirements: 6+ years in DevOps or SRE; AWS (EKS, IAM, VPC); Terraform; Kubernetes; GitHub Actions; incident response and on-call.\nMust be legally authorized to work in the United States without sponsorship.",
+  "labels": {
+   "seniority": "senior",
+   "visa": "no_sponsorship",
+   "min_years": 6,
+   "work_mode": "hybrid",
+   "clearance_required": false,
+   "citizenship_required": false
+  },
+  "requirements": [
+   {
+    "text": "6+ years in DevOps or SRE",
+    "importance": "must",
+    "keywords": [],
+    "min_years": 6
+   },
+   {
+    "text": "AWS (EKS, IAM, VPC)",
+    "importance": "must",
+    "keywords": [
+     "aws"
+    ]
+   },
+   {
+    "text": "Terraform",
+    "importance": "must",
+    "keywords": [
+     "terraform"
+    ]
+   },
+   {
+    "text": "Kubernetes",
+    "importance": "must",
+    "keywords": [
+     "kubernetes"
+    ]
+   },
+   {
+    "text": "GitHub Actions",
+    "importance": "must",
+    "keywords": [
+     "github actions"
+    ]
+   },
+   {
+    "text": "Incident response and on-call",
+    "importance": "must",
+    "keywords": [
+     "on-call|incident"
+    ]
+   }
+  ],
+  "expected": {
+   "score_band": [
+    80,
+    100
+   ],
+   "status": {
+    "Terraform": "covered",
+    "GitHub Actions": "covered"
+   }
+  }
+ },
+ {
+  "id": "11-ai-solutions-engineer",
+  "synthetic": true,
+  "text": "Solutions Engineer, Generative AI\nRemote — US\nPartner with sales to design LLM solutions for enterprise prospects.\nYou have: 3+ years in solutions engineering, consulting or software development; hands-on Python; experience demoing RAG or agent prototypes; excellent communication skills; familiarity with cloud platforms.",
+  "labels": {
+   "seniority": "unknown",
+   "visa": "not_mentioned",
+   "min_years": 3,
+   "work_mode": "remote",
+   "clearance_required": false,
+   "citizenship_required": false
+  },
+  "requirements": [
+   {
+    "text": "3+ years in solutions engineering or software development",
+    "importance": "must",
+    "keywords": [],
+    "min_years": 3
+   },
+   {
+    "text": "Hands-on Python",
+    "importance": "must",
+    "keywords": [
+     "python"
+    ]
+   },
+   {
+    "text": "Demoing RAG or agent prototypes",
+    "importance": "must",
+    "keywords": [
+     "rag|agent"
+    ]
+   },
+   {
+    "text": "Excellent communication skills",
+    "importance": "must",
+    "keywords": []
+   },
+   {
+    "text": "Cloud platforms",
+    "importance": "nice",
+    "keywords": [
+     "aws|gcp|azure|cloud"
+    ]
+   }
+  ],
+  "expected": {
+   "score_band": [
+    75,
+    100
+   ],
+   "status": {
+    "Excellent communication skills": "general"
+   }
+  }
+ },
+ {
+  "id": "12-mlops-healthcare",
+  "synthetic": true,
+  "text": "MLOps Engineer — Healthcare AI\nHybrid — Boston, MA\nDeploy and monitor clinical ML models.\nRequirements: 4+ years in ML engineering or MLOps; Python; MLflow or Weights & Biases; model monitoring and drift detection; Docker and Kubernetes; experience with HIPAA-regulated data.\nThis role is not eligible for visa sponsorship.",
+  "labels": {
+   "seniority": "unknown",
+   "visa": "no_sponsorship",
+   "min_years": 4,
+   "work_mode": "hybrid",
+   "clearance_required": false,
+   "citizenship_required": false
+  },
+  "requirements": [
+   {
+    "text": "4+ years in ML engineering or MLOps",
+    "importance": "must",
+    "keywords": [],
+    "min_years": 4
+   },
+   {
+    "text": "Python",
+    "importance": "must",
+    "keywords": [
+     "python"
+    ]
+   },
+   {
+    "text": "MLflow or Weights & Biases",
+    "importance": "must",
+    "keywords": [
+     "mlflow|weights & biases|wandb"
+    ]
+   },
+   {
+    "text": "Model monitoring and drift detection",
+    "importance": "must",
+    "keywords": [
+     "monitoring|drift"
+    ]
+   },
+   {
+    "text": "Docker and Kubernetes",
+    "importance": "must",
+    "keywords": [
+     "docker",
+     "kubernetes"
+    ]
+   },
+   {
+    "text": "HIPAA-regulated data",
+    "importance": "nice",
+    "keywords": [
+     "hipaa|clinical|health"
+    ]
+   }
+  ],
+  "expected": {
+   "score_band": [
+    45,
+    90
+   ],
+   "status": {
+    "MLflow or Weights & Biases": "missing"
+   }
+  }
+ },
+ {
+  "id": "13-fullstack-startup",
+  "synthetic": true,
+  "text": "Full-Stack Engineer (Founding team)\nOnsite — Brooklyn, NY. $140K–$170K + equity.\nBuild our product end to end with a team of 6.\nRequirements: 3+ years full-stack experience; TypeScript, React and Next.js; Node.js; PostgreSQL; shipping fast with tests.\nNice: experience with LLM features.\nWe're happy to sponsor visas for the right candidate.",
+  "labels": {
+   "seniority": "unknown",
+   "visa": "sponsors",
+   "min_years": 3,
+   "work_mode": "onsite",
+   "clearance_required": false,
+   "citizenship_required": false
+  },
+  "requirements": [
+   {
+    "text": "3+ years full-stack experience",
+    "importance": "must",
+    "keywords": [],
+    "min_years": 3
+   },
+   {
+    "text": "TypeScript, React and Next.js",
+    "importance": "must",
+    "keywords": [
+     "typescript",
+     "react",
+     "next.js"
+    ]
+   },
+   {
+    "text": "Node.js",
+    "importance": "must",
+    "keywords": [
+     "node.js"
+    ]
+   },
+   {
+    "text": "PostgreSQL",
+    "importance": "must",
+    "keywords": [
+     "postgresql"
+    ]
+   },
+   {
+    "text": "LLM features",
+    "importance": "nice",
+    "keywords": [
+     "llm"
+    ]
+   }
+  ],
+  "expected": {
+   "score_band": [
+    75,
+    100
+   ],
+   "status": {
+    "Node.js": "covered"
+   }
+  }
+ },
+ {
+  "id": "14-security-engineer",
+  "synthetic": true,
+  "text": "Application Security Engineer\nRemote — US\nSecure our AI platform.\nRequirements: 5+ years in application security; threat modeling; secure code review in Python or Java; penetration testing; experience securing LLM applications against prompt injection is a strong plus.\nApplicants must be US citizens or permanent residents.",
+  "labels": {
+   "seniority": "unknown",
+   "visa": "not_mentioned",
+   "min_years": 5,
+   "work_mode": "remote",
+   "clearance_required": false,
+   "citizenship_required": true
+  },
+  "requirements": [
+   {
+    "text": "5+ years in application security",
+    "importance": "must",
+    "keywords": [
+     "security"
+    ],
+    "min_years": 5
+   },
+   {
+    "text": "Threat modeling",
+    "importance": "must",
+    "keywords": [
+     "threat model"
+    ]
+   },
+   {
+    "text": "Secure code review in Python or Java",
+    "importance": "must",
+    "keywords": [
+     "code review",
+     "python|java"
+    ]
+   },
+   {
+    "text": "Penetration testing",
+    "importance": "must",
+    "keywords": [
+     "penetration test"
+    ]
+   },
+   {
+    "text": "Securing LLM applications against prompt injection",
+    "importance": "nice",
+    "keywords": [
+     "prompt injection|prompt-injection"
+    ]
+   }
+  ],
+  "expected": {
+   "score_band": [
+    0,
+    35
+   ],
+   "status": {
+    "Penetration testing": "missing"
+   }
+  }
+ },
+ {
+  "id": "15-eng-manager-ai",
+  "synthetic": true,
+  "text": "Engineering Manager, AI Platform\nHybrid — Chicago, IL\nLead a team of 8 engineers building our LLM platform.\nRequirements: 2+ years managing engineers; 6+ years as a software engineer; experience with LLM infrastructure; hiring and performance management; Python.",
+  "labels": {
+   "seniority": "manager",
+   "visa": "not_mentioned",
+   "min_years": 6,
+   "work_mode": "hybrid",
+   "clearance_required": false,
+   "citizenship_required": false
+  },
+  "requirements": [
+   {
+    "text": "2+ years managing engineers",
+    "importance": "must",
+    "keywords": [
+     "managing|manager|management"
+    ],
+    "min_years": 2
+   },
+   {
+    "text": "6+ years as a software engineer",
+    "importance": "must",
+    "keywords": [],
+    "min_years": 6
+   },
+   {
+    "text": "LLM infrastructure",
+    "importance": "must",
+    "keywords": [
+     "llm"
+    ]
+   },
+   {
+    "text": "Hiring and performance management",
+    "importance": "must",
+    "keywords": [
+     "hiring|performance management"
+    ]
+   },
+   {
+    "text": "Python",
+    "importance": "must",
+    "keywords": [
+     "python"
+    ]
+   }
+  ],
+  "expected": {
+   "score_band": [
+    30,
+    75
+   ],
+   "status": {
+    "Python": "covered"
+   }
+  }
+ },
+ {
+  "id": "16-analytics-engineer",
+  "synthetic": true,
+  "text": "Analytics Engineer\nRemote — US\nOwn our dbt models and BI layer.\nRequirements: 2+ years in analytics engineering or data analysis; SQL; dbt; Looker or Tableau; data modeling; stakeholder communication.\nUnfortunately we cannot sponsor work visas at this time.",
+  "labels": {
+   "seniority": "unknown",
+   "visa": "no_sponsorship",
+   "min_years": 2,
+   "work_mode": "remote",
+   "clearance_required": false,
+   "citizenship_required": false
+  },
+  "requirements": [
+   {
+    "text": "2+ years in analytics engineering",
+    "importance": "must",
+    "keywords": [],
+    "min_years": 2
+   },
+   {
+    "text": "SQL",
+    "importance": "must",
+    "keywords": [
+     "sql"
+    ]
+   },
+   {
+    "text": "dbt",
+    "importance": "must",
+    "keywords": [
+     "dbt"
+    ]
+   },
+   {
+    "text": "Looker or Tableau",
+    "importance": "must",
+    "keywords": [
+     "looker|tableau"
+    ]
+   },
+   {
+    "text": "Data modeling",
+    "importance": "must",
+    "keywords": [
+     "data model"
+    ]
+   }
+  ],
+  "expected": {
+   "score_band": [
+    20,
+    65
+   ],
+   "status": {
+    "dbt": "missing",
+    "SQL": "covered"
+   }
+  }
+ },
+ {
+  "id": "17-research-engineer-evals",
+  "synthetic": true,
+  "text": "Research Engineer, Model Evaluations\nOnsite — San Francisco\nDesign evaluations for frontier language models.\nRequirements: strong Python; experience building evaluation pipelines or benchmarks; statistics for comparing model outputs; LLM-as-judge methods; distributed computing is a plus.\nWe sponsor visas and green cards.",
+  "labels": {
+   "seniority": "unknown",
+   "visa": "sponsors",
+   "min_years": null,
+   "work_mode": "onsite",
+   "clearance_required": false,
+   "citizenship_required": false
+  },
+  "requirements": [
+   {
+    "text": "Strong Python",
+    "importance": "must",
+    "keywords": [
+     "python"
+    ]
+   },
+   {
+    "text": "Building evaluation pipelines or benchmarks",
+    "importance": "must",
+    "keywords": [
+     "eval|evaluation|benchmark"
+    ]
+   },
+   {
+    "text": "Statistics for comparing model outputs",
+    "importance": "must",
+    "keywords": [
+     "statistic"
+    ]
+   },
+   {
+    "text": "LLM-as-judge methods",
+    "importance": "must",
+    "keywords": [
+     "llm-as-judge|judge"
+    ]
+   },
+   {
+    "text": "Distributed computing",
+    "importance": "nice",
+    "keywords": [
+     "distributed|spark"
+    ]
+   }
+  ],
+  "expected": {
+   "score_band": [
+    40,
+    85
+   ],
+   "status": {
+    "Strong Python": "covered"
+   }
+  }
+ },
+ {
+  "id": "18-junior-backend",
+  "synthetic": true,
+  "text": "Junior Backend Developer\nHybrid — Columbus, OH\nJoin our platform team. Great first or second job.\nRequirements: 0-2 years of experience; Python or Java; REST APIs; SQL databases; Git.\nWork authorization: please indicate on the form whether you will require sponsorship.",
+  "labels": {
+   "seniority": "junior",
+   "visa": "unclear",
+   "min_years": null,
+   "work_mode": "hybrid",
+   "clearance_required": false,
+   "citizenship_required": false
+  },
+  "requirements": [
+   {
+    "text": "Python or Java",
+    "importance": "must",
+    "keywords": [
+     "python|java"
+    ]
+   },
+   {
+    "text": "REST APIs",
+    "importance": "must",
+    "keywords": [
+     "rest"
+    ]
+   },
+   {
+    "text": "SQL databases",
+    "importance": "must",
+    "keywords": [
+     "sql|postgresql"
+    ]
+   },
+   {
+    "text": "Git",
+    "importance": "must",
+    "keywords": [
+     "git"
+    ]
+   }
+  ],
+  "expected": {
+   "score_band": [
+    80,
+    100
+   ],
+   "status": {
+    "REST APIs": "covered"
+   }
+  }
+ },
+ {
+  "id": "19-principal-architect",
+  "synthetic": true,
+  "text": "Principal Software Architect\nRemote — US\nSet technical direction across 15 teams.\nRequirements: 12+ years of software engineering; distributed systems architecture at scale; leading cross-org technical strategy; Java or Go; cloud-native design on AWS or GCP.",
+  "labels": {
+   "seniority": "principal",
+   "visa": "not_mentioned",
+   "min_years": 12,
+   "work_mode": "remote",
+   "clearance_required": false,
+   "citizenship_required": false
+  },
+  "requirements": [
+   {
+    "text": "12+ years of software engineering",
+    "importance": "must",
+    "keywords": [],
+    "min_years": 12
+   },
+   {
+    "text": "Distributed systems architecture at scale",
+    "importance": "must",
+    "keywords": [
+     "distributed",
+     "architecture"
+    ]
+   },
+   {
+    "text": "Leading cross-org technical strategy",
+    "importance": "must",
+    "keywords": [
+     "strategy"
+    ]
+   },
+   {
+    "text": "Java or Go",
+    "importance": "must",
+    "keywords": [
+     "java|go"
+    ]
+   },
+   {
+    "text": "Cloud-native design on AWS or GCP",
+    "importance": "must",
+    "keywords": [
+     "aws|gcp"
+    ]
+   }
+  ],
+  "expected": {
+   "score_band": [
+    10,
+    55
+   ],
+   "status": {
+    "12+ years of software engineering": "missing"
+   }
+  }
+ },
+ {
+  "id": "20-agent-engineer",
+  "synthetic": true,
+  "text": "AI Agent Engineer\nHybrid — Denver, CO\nBuild tool-using agents that automate back-office workflows.\nRequirements: 3+ years of Python; building LLM agents with tool calling; MCP or similar tool protocols; evaluation of agent behavior; guardrails against prompt injection; FastAPI.\nNice to have: LangGraph.\nSponsorship: we are open to transferring existing H-1B visas but cannot sponsor new applications.",
+  "labels": {
+   "seniority": "unknown",
+   "visa": "no_sponsorship",
+   "min_years": 3,
+   "work_mode": "hybrid",
+   "clearance_required": false,
+   "citizenship_required": false
+  },
+  "requirements": [
+   {
+    "text": "3+ years of Python",
+    "importance": "must",
+    "keywords": [
+     "python"
+    ],
+    "min_years": 3
+   },
+   {
+    "text": "Building LLM agents with tool calling",
+    "importance": "must",
+    "keywords": [
+     "llm|agent",
+     "tool"
+    ]
+   },
+   {
+    "text": "MCP or similar tool protocols",
+    "importance": "must",
+    "keywords": [
+     "mcp"
+    ]
+   },
+   {
+    "text": "Evaluation of agent behavior",
+    "importance": "must",
+    "keywords": [
+     "eval|evaluation"
+    ]
+   },
+   {
+    "text": "Guardrails against prompt injection",
+    "importance": "must",
+    "keywords": [
+     "guardrail|prompt injection"
+    ]
+   },
+   {
+    "text": "FastAPI",
+    "importance": "must",
+    "keywords": [
+     "fastapi"
+    ]
+   },
+   {
+    "text": "LangGraph",
+    "importance": "nice",
+    "keywords": [
+     "langgraph"
+    ]
+   }
+  ],
+  "expected": {
+   "score_band": [
+    45,
+    90
+   ],
+   "status": {
+    "FastAPI": "covered",
+    "LangGraph": "missing"
+   }
+  }
+ }
+]

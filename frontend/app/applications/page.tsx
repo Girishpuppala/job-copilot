@@ -6,6 +6,7 @@ import { API, getJSON, sendJSON } from "@/lib/api";
 type Application = {
   id: number; company: string; role: string; status: string; url: string | null;
   match_score: number | null; notes: string | null; updated: number;
+  seniority?: string | null; visa?: string | null; work_mode?: string | null;
 };
 type Version = { id: number; created: number; job_id: number | null; base_source: string; score_before: number; score_after: number };
 type Draft = { id: number; created: number; channel: string; recipient: string | null; subject: string | null; body: string; flags: string };
@@ -62,7 +63,7 @@ export default function ApplicationsPage() {
         </form>
         {apps.length === 0 ? <p className="muted">No applications yet. Ask the copilot to track one, or add it here.</p> : (
           <table>
-            <thead><tr><th>#</th><th>Company</th><th>Role</th><th className="num">Match</th><th>Status</th><th>Notes</th><th>Updated</th></tr></thead>
+            <thead><tr><th>#</th><th>Company</th><th>Role</th><th className="num">Match</th><th>Level</th><th>Visa</th><th>Status</th><th>Notes</th><th>Updated</th></tr></thead>
             <tbody>
               {apps.map((a) => (
                 <tr key={a.id}>
@@ -70,6 +71,9 @@ export default function ApplicationsPage() {
                   <td>{a.url ? <a href={a.url} target="_blank" rel="noreferrer noopener">{a.company}</a> : a.company}</td>
                   <td>{a.role}</td>
                   <td className="num">{a.match_score ?? "—"}</td>
+                  <td className="muted">{a.seniority && a.seniority !== "unknown" ? a.seniority : "—"}{a.work_mode ? ` · ${a.work_mode}` : ""}</td>
+                  <td>{a.visa ? <span className={`badge ${a.visa === "sponsors" ? "good" : a.visa === "no_sponsorship" ? "bad" : ""}`}>
+                    {a.visa.replace("_", " ")}</span> : "—"}</td>
                   <td>
                     <select value={a.status} onChange={(e) => setStatus(a.id, e.target.value)} aria-label={`Status for ${a.company}`}>
                       {STATUSES.map((s) => <option key={s}>{s}</option>)}

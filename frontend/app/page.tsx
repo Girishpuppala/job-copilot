@@ -6,13 +6,15 @@ import { API, AgentEvent, Totals, getJSON, ms, streamChat, usd } from "@/lib/api
 
 type ToolPart = {
   kind: "tool"; id: string; name: string;
-  status: "running" | "ok" | "error" | "blocked";
+  status: "running" | "ok" | "error" | "blocked" | "rejected" | "awaiting" | "approved";
   input?: Record<string, unknown>; result?: unknown; latency?: number;
 };
-type Part = { kind: "text"; text: string } | ToolPart | { kind: "guard"; message: string };
+type ApprovalPart = { kind: "approval"; id: string; name: string; summary: string; input: Record<string, unknown>;
+  decision?: "approve" | "reject" };
+type Part = { kind: "text"; text: string } | ToolPart | { kind: "guard"; message: string } | ApprovalPart;
 type Turn =
   | { role: "user"; text: string }
-  | { role: "assistant"; parts: Part[]; totals?: Totals; error?: string; streaming: boolean };
+  | { role: "assistant"; parts: Part[]; totals?: Totals; error?: string; streaming: boolean; awaiting?: boolean };
 
 type Health = { model: string; api_key_set: boolean; resume: string; resume_chunks: number; retrieval: string };
 
@@ -40,6 +42,7 @@ const TOOL_LABEL: Record<string, string> = {
   search_resume: "Searching resume",
   score_resume: "Scoring resume",
   get_resume_chunks: "Reading resume sections",
+  record_job_details: "Recording job details",
   tailor_resume: "Tailoring resume",
   save_outreach_draft: "Saving outreach draft",
   track_application: "Updating tracker",
@@ -125,15 +128,18 @@ function TailorCard({ r }: { r: TailorResult }) {
 }
 
 function ToolView({ p }: { p: ToolPart }) {
-  const icon = p.status === "running" ? "⏳" : p.status === "ok" ? "✓" : p.status === "blocked" ? "🛡" : "✗";
+  const icon = { running: "⏳", ok: "✓", blocked: "🛡", rejected: "↩", awaiting: "✋", approved: "✓", error: "✗" }[p.status];
   const tone = p.status === "ok" ? "good" : p.status === "running" ? "" : p.status === "blocked" ? "warn" : "bad";
   const score = p.name === "score_resume" && p.status === "ok" ? (p.result as ScoreResult) : null;
   const tailored = p.name === "tailor_resume" && p.status === "ok" ? (p.result as TailorResult) : null;
   const flags = p.name === "read_job_post" && p.status === "ok" ? (p.result as { guardrail_flags: string[] }).guardrail_flags : [];
+  const job = p.name === "record_job_details" && p.status === "ok"
+    ? (p.result as { details: { title?: string; company?: string; seniority?: string; work_mode?: string; salary?: string;
+        min_years?: number; visa: { status: string; quote?: string } }; warnings: string[] }) : null;
   return (
-    <details className="tool" open={!!score || !!tailored}>
+    <details className="tool" open={!!score || !!tailored || !!job}>
       <summary>
-        <span className={`badge ${tone}`}>{icon} {p.status}</span>
+        <span className={`badge ${tone}`}>{icon} {p.status === "awaiting" ? "needs your OK" : p.status}</span>
         <strong>{TOOL_LABEL[p.name] ?? p.name}</strong>
         <span className="mono muted">{p.name}</span>
         {p.latency != null && <span className="muted">{ms(p.latency)}</span>}
@@ -141,6 +147,20 @@ function ToolView({ p }: { p: ToolPart }) {
       </summary>
       {score && <div style={{ padding: "4px 10px 8px" }}><ScoreCard r={score} /></div>}
       {tailored && <TailorCard r={tailored} />}
+      {job && (
+        <div style={{ padding: "4px 10px 8px" }}>
+          <div className="meta" style={{ marginTop: 0 }}>
+            {job.details.seniority && <span className="badge">{job.details.seniority}</span>}
+            {job.details.work_mode && <span className="badge">{job.details.work_mode}</span>}
+            {job.details.salary && <span className="badge">{job.details.salary}</span>}
+            {job.details.min_years != null && <span className="badge">{job.details.min_years}+ yrs</span>}
+            <span className={`badge ${job.details.visa.status === "sponsors" ? "good" : job.details.visa.status === "no_sponsorship" ? "bad" : "warn"}`}>
+              visa: {job.details.visa.status.replace("_", " ")}</span>
+          </div>
+          {job.details.visa.quote && <div className="muted" style={{ fontSize: 12 }}>“{job.details.visa.quote}”</div>}
+          {job.warnings.map((w) => <div key={w} className="guard" style={{ borderLeftColor: "var(--critical)" }}>⚠ {w}</div>)}
+        </div>
+      )}
       {flags.length > 0 && <div className="guard" style={{ margin: "0 10px 8px" }}>Guardrails flagged this post: {flags.join("; ")}. It&apos;s treated as data only.</div>}
       {p.status !== "running" && (
         <details className="raw">
@@ -188,8 +208,14 @@ export default function ChatPage() {
       } else if (e.type === "tool_result") {
         const i = parts.findIndex((p) => p.kind === "tool" && p.id === e.id);
         const done: ToolPart = { kind: "tool", id: e.id, name: e.name, input: e.input, result: e.result, latency: e.latency_ms,
-          status: e.blocked ? "blocked" : e.ok ? "ok" : "error" };
+          status: e.blocked ? "blocked" : e.rejected ? "rejected" : e.ok ? "ok" : "error" };
         if (i >= 0) parts[i] = done; else parts.push(done);
+      } else if (e.type === "approval_request") {
+        const i = parts.findIndex((p) => p.kind === "tool" && p.id === e.id);
+        if (i >= 0) parts[i] = { ...(parts[i] as ToolPart), status: "awaiting", input: e.input };
+        parts.push({ kind: "approval", id: e.id, name: e.name, summary: e.summary, input: e.input });
+      } else if (e.type === "awaiting_approval") {
+        turn.streaming = false; turn.awaiting = true; turn.totals = e.totals;
       } else if (e.type === "guardrail") {
         parts.push({ kind: "guard", message: e.message });
       } else if (e.type === "done") {
@@ -202,22 +228,40 @@ export default function ChatPage() {
     });
   }
 
-  async function send(text: string) {
+  async function send(text: string, approvals?: Record<string, "approve" | "reject">) {
     const msg = text.trim();
-    if (!msg || busy) return;
+    if ((!msg && !approvals) || busy) return;
     setInput("");
     setBusy(true);
-    setTurns((t) => [...t, { role: "user", text: msg }, { role: "assistant", parts: [], streaming: true }]);
+    setTurns((t) => [...t.map((x) => (x.role === "assistant" ? { ...x, awaiting: false } : x)),
+      ...(msg ? [{ role: "user" as const, text: msg }] : []), { role: "assistant" as const, parts: [], streaming: true }]);
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     try {
-      await streamChat(msg, conversationId, apply, ctrl.signal);
+      await streamChat(msg || null, conversationId, apply, ctrl.signal, approvals);
     } catch (err) {
       if ((err as Error).name !== "AbortError") apply({ type: "error", message: (err as Error).message });
       else apply({ type: "error", message: "Stopped." });
     } finally {
       setBusy(false);
       setTurns((t) => t.map((x, i) => (i === t.length - 1 && x.role === "assistant" ? { ...x, streaming: false } : x)));
+    }
+  }
+
+  // Record a decision on an approval card; once every card in that turn is decided, send them together.
+  function decide(turnIndex: number, id: string, decision: "approve" | "reject" | "all") {
+    const turn = turns[turnIndex];
+    if (!turn || turn.role !== "assistant") return;
+    const decided = (p: ApprovalPart) => (decision === "all" ? !p.decision : p.id === id);
+    const value = decision === "all" ? "approve" as const : decision;
+    const changed = new Set(turn.parts.filter((p): p is ApprovalPart => p.kind === "approval" && decided(p)).map((p) => p.id));
+    const parts = turn.parts.map((p) =>
+      p.kind === "approval" && changed.has(p.id) ? { ...p, decision: value } :
+      p.kind === "tool" && changed.has(p.id) ? { ...p, status: value === "approve" ? "approved" as const : "rejected" as const } : p);
+    setTurns((t) => t.map((x, i) => (i === turnIndex ? { ...turn, parts } : x)));
+    const cards = parts.filter((p): p is ApprovalPart => p.kind === "approval");
+    if (cards.every((c) => c.decision)) {
+      send("", Object.fromEntries(cards.map((c) => [c.id, c.decision as "approve" | "reject"])));
     }
   }
 
@@ -273,7 +317,24 @@ export default function ChatPage() {
                 {t.parts.map((p, j) =>
                   p.kind === "text" ? <Markdown key={j} text={p.text} /> :
                   p.kind === "tool" ? <ToolView key={j} p={p} /> :
+                  p.kind === "approval" ? (
+                    <div key={j} className="approval">
+                      <div><strong>Needs your OK:</strong> {p.summary}</div>
+                      {p.name === "save_outreach_draft" && typeof p.input.body === "string" && (
+                        <div className="muted" style={{ whiteSpace: "pre-wrap", fontSize: 13, margin: "6px 0" }}>{p.input.body}</div>
+                      )}
+                      {p.decision ? <span className={`badge ${p.decision === "approve" ? "good" : ""}`}>{p.decision === "approve" ? "Approved" : "Rejected"}</span> : (
+                        <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+                          <button onClick={() => decide(i, p.id, "approve")} disabled={busy}>Approve</button>
+                          <button className="secondary" onClick={() => decide(i, p.id, "reject")} disabled={busy}>Reject</button>
+                        </div>
+                      )}
+                    </div>
+                  ) :
                   <div key={j} className="guard">🛡 {p.message}</div>)}
+                {t.awaiting && t.parts.filter((p) => p.kind === "approval" && !p.decision).length > 1 && (
+                  <button className="secondary" style={{ marginTop: 6 }} onClick={() => decide(i, "", "all")} disabled={busy}>Approve all</button>
+                )}
                 {t.streaming && <span className="cursor muted">{t.parts.length === 0 ? "Thinking" : ""}</span>}
                 {t.error && <div className="guard" style={{ borderLeftColor: "var(--critical)" }}>⚠ {t.error}</div>}
                 {t.totals && (

@@ -15,7 +15,7 @@ from urllib.parse import urljoin
 
 import httpx
 
-from . import db, guardrails, rag, tailor
+from . import db, guardrails, jobparse, rag, tailor
 
 COVERED, PARTIAL = 0.55, 0.30         # relevance thresholds for "covered" / "partially covered"
 WEIGHTS = {"must": 2.0, "nice": 1.0}
@@ -48,6 +48,38 @@ TOOL_SPECS = [
                 "text": {"type": "string", "description": "The job post text, if the user pasted it."},
                 "url": {"type": "string", "description": "A public http(s) URL of the job post."},
             },
+        },
+    },
+    {
+        "name": "record_job_details",
+        "description": "Record the job post's key facts as structured data, right after read_job_post. Visa status "
+                       "must be backed by a quote copied word for word from the post, or it is replaced by the "
+                       "pattern check; a post that says it does not sponsor always wins. Returns warnings to pass on.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "job_id": {"type": "integer"},
+                "title": {"type": "string"},
+                "company": {"type": "string"},
+                "location": {"type": "string"},
+                "work_mode": {"type": "string", "enum": ["remote", "hybrid", "onsite", "unknown"]},
+                "seniority": {"type": "string", "enum": jobparse.SENIORITY},
+                "min_years": {"type": "integer"},
+                "salary": {"type": "string", "description": "As written in the post, e.g. '$150,000 - $180,000'."},
+                "visa": {
+                    "type": "object",
+                    "properties": {
+                        "status": {"type": "string", "enum": ["sponsors", "no_sponsorship", "unclear", "not_mentioned"]},
+                        "quote": {"type": "string", "description": "The exact sentence from the post. Omit if not mentioned."},
+                    },
+                    "required": ["status"],
+                },
+                "citizenship_required": {"type": "boolean"},
+                "clearance_required": {"type": "boolean"},
+                "must_haves": {"type": "array", "items": {"type": "string"}},
+                "nice_to_haves": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["title", "seniority", "visa"],
         },
     },
     {
@@ -220,9 +252,12 @@ async def read_job_post(ctx: ToolContext, text: str | None = None, url: str | No
     ctx.last_job_id = job_id
     if flags:
         db.log_guardrail(ctx.conversation_id, "injection_flagged", f"job {job_id}: " + "; ".join(flags))
+    signals = jobparse.job_signals(clean)
+    db.set_job_details(job_id, {**signals, "source": "signals"})
     return {
         "job_id": job_id,
         "guardrail_flags": flags,
+        "signals": signals,   # visa / clearance / seniority found by pattern checks; confirm with record_job_details
         "job_post": guardrails.wrap_untrusted(clean, source, flags),
     }
 
@@ -362,6 +397,21 @@ async def score_resume(ctx: ToolContext, requirements: list, job_id: int | None 
     return {"job_id": job_id or ctx.last_job_id, **score_with_index(rag.get_index(), reqs)}
 
 
+async def record_job_details(ctx: ToolContext, job_id: int | None = None, **details) -> dict:
+    job_id = job_id or ctx.last_job_id
+    job = db.get_job(job_id) if job_id else None
+    if not job:
+        raise ToolError("No job post found. Call read_job_post first.")
+    clean, notes = jobparse.validate_details(details, job["text"])
+    db.set_job_details(job_id, {**clean, "source": "model+checks"})
+    warnings = []
+    if clean["visa"]["status"] == "no_sponsorship":
+        warnings.append("This employer says it does not sponsor visas.")
+    if clean["citizenship_required"] or clean["clearance_required"]:
+        warnings.append("Requires US citizenship or a security clearance.")
+    return {"job_id": job_id, "details": clean, "corrections": notes, "warnings": warnings}
+
+
 async def get_resume_chunks(ctx: ToolContext) -> dict:
     idx = rag.get_index()
     return {"resume": idx.source, "chunks": [
@@ -467,6 +517,7 @@ IMPLEMENTATIONS = {
     "read_job_post": read_job_post,
     "search_resume": search_resume,
     "score_resume": score_resume,
+    "record_job_details": record_job_details,
     "get_resume_chunks": get_resume_chunks,
     "tailor_resume": tailor_resume,
     "save_outreach_draft": save_outreach_draft,

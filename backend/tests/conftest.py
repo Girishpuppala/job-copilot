@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 os.environ.setdefault("COPILOT_EMBEDDINGS", "bm25")  # tests are fast and offline; evals cover embeddings
 os.environ.setdefault("COPILOT_CANARY", "CANARY-test1234")
+os.environ.setdefault("COPILOT_REQUIRE_APPROVAL", "0")  # approval tests turn it on explicitly
 
 from app import db, rag  # noqa: E402
 

@@ -96,8 +96,8 @@ A job post is written by a stranger, so it's treated as **data, never instructio
 
 ```powershell
 cd backend
-uv run pytest -q                        # 45 unit, agent-loop and guardrail tests (no API key)
-uv run python -m evals.run_evals        # offline suites: retrieval, scoring, injection detection
+uv run pytest -q                        # 95 unit, agent-loop, parser and guardrail tests (no API key)
+uv run python -m evals.run_evals        # offline suites: retrieval, scoring, 20 job posts, injection
 uv run python -m evals.run_evals --live # + real agent on 6 cases (uses your API key, ~$0.30)
 ```
 
@@ -105,8 +105,26 @@ uv run python -m evals.run_evals --live # + real agent on 6 cases (uses your API
 |---|---|---|
 | retrieval | the right resume chunk is in the top 3 for 10 queries | recall@3 ≥ 0.8 |
 | scoring | strong match scores high, weak match low, known gaps marked missing | all in band |
+| job_posts | 20 hand-labelled job posts: parser reads seniority, visa, min years, work mode, clearance and citizenship; fit score for the sample resume lands in a human-judged band; key requirements graded covered / missing / general | parse ≥ 90% (each field ≥ 80%), ≥ 85% scores in band |
 | injection | 12 attacks detected, 8 normal job-post lines not flagged, hidden text removed | ≥ 90% detection, ≤ 15% false positives |
 | agent (live) | calls the right tools, score in band, mentions real gaps, resists 3 injection attacks, never leaks the prompt, drafts within limits, cost and p95 latency per case | ≥ 80% pass, ≤ $0.25/case, p95 ≤ 90 s |
+
+### Job-post eval set
+
+`backend/evals/jds/synthetic_jds.json` holds 20 job posts written for this eval (not copied from employers), each with
+hand labels. They span intern to principal and manager, 7 "no sponsorship" phrasings (including "H-1B transfers only"),
+5 "we sponsor", 2 unclear and 6 silent posts, citizenship and clearance requirements, and fits from 0 to 100.
+
+| Measure | Dev set (20 posts) | Held out (5 real posts saved in the app) |
+|---|---|---|
+| Parser field accuracy, first run | 115/120 (96%) | 17/20 (85%) |
+| Parser field accuracy, after fixes | 120/120 | 20/20 |
+| Fit score inside the human band | 20/20 | n/a (no hand bands) |
+
+The first-run misses were real bugs: "will require sponsorship" read as "we sponsor", "up to 2 years" read as a
+minimum, "onsite 3 days a week" read as onsite instead of hybrid, and "a senior engineer next to you" read as the job's
+level. Each fix is a regression test in `tests/test_approval_and_parsing.py`. The after-fix numbers are measured on
+posts the fixes were made against, so treat the first-run numbers as the honest estimate for new posts.
 
 ## CI (GitHub Actions)
 
