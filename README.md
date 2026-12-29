@@ -300,6 +300,17 @@ render.yaml                 Render Blueprint for the backend
   Times New Roman / Arial look-alike. Two-column PDFs may not be editable in place (edits are refused, not lost).
 - **Free hosting forgets.** On Render's free plan the database resets on restart (see Deploy).
 
+## What's next
+
+- **LangGraph version of the agent loop:** typed state and a checkpoint for the approval pause, measured against the
+  hand-written loop on the same evals and cost numbers.
+- **More real job posts in the evals:** grow the held-out set beyond 5 posts, since first-run accuracy on new posts
+  (85%) is the number that matters.
+- **More than one user:** sign-in, Postgres instead of SQLite, and chat history that survives a restart.
+- **WhatsApp intake:** forward a job post from a WhatsApp group and get the score back, with a Gmail draft saved
+  (drafts only, never sent automatically).
+- **Two-column PDF resumes:** edit them in place instead of refusing.
+
 ## License
 
 [GNU AGPL v3](LICENSE). PDF editing uses [PyMuPDF](https://pymupdf.readthedocs.io/), which is AGPL-licensed, so
