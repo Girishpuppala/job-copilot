@@ -13,6 +13,12 @@ about a minute while the free server wakes up.
 🎬 **[Watch the 90-second walkthrough, with narration](docs/demo/job-copilot-demo.mp4)**: the real app recorded live, with the AI's wording
 from the built-in offline mock model ([`evals/mock_anthropic.py`](backend/evals/mock_anthropic.py)). The public demo runs on Claude Haiku.
 
+
+
+https://github.com/user-attachments/assets/3b23bb0d-5d14-43c5-82f2-be87fd1fde05
+
+
+
 **An AI agent for job hunting that does the work, not just answers questions.** Paste a job post or link and it
 checks the role (visa sponsorship, level, years), scores your resume requirement by requirement, rewrites your
 resume **inside your own PDF or Word file** without inventing anything, drafts outreach and tracks the application.
